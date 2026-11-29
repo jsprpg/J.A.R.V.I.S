@@ -73,13 +73,36 @@ jarvis model qwen2.5:14b        # télécharger et activer un autre modèle
 jarvis update | uninstall
 ```
 
+### Serveur sans carte graphique (beaucoup de RAM, pas de GPU)
+
+Sur un processeur, la vitesse dépend surtout des paramètres **actifs** à chaque mot. Les modèles « MoE » (mélange d'experts) sont gros, donc intelligents, mais n'activent qu'une petite partie de leurs paramètres. Ils restent rapides sur CPU, à condition d'avoir la RAM pour les charger.
+
+Quand aucune carte graphique utilisable n'est détectée (NVIDIA ou Radeon dédiée ; les puces intégrées ne servent pas à Ollama), l'installeur affiche cette liste et coche ★ celle qui convient à votre RAM. Le panel la montre en premier dans *Modèles IA*.
+
+| Modèle | Fichier | RAM conseillée | Paramètres actifs | Sur CPU |
+|---|---|---|---|---|
+| `granite4:micro-h` | 1,9 Go | 4 Go | 3 Md | très rapide |
+| `qwen3:4b` | 2,5 Go | 6 Go | 4 Md | rapide, très bon en français |
+| `granite4:tiny-h` | 4,2 Go | 8 Go | 1 Md sur 7 (MoE) | très rapide |
+| `ministral-3:8b` | 6,0 Go | 10 Go | 8 Md | correct, français natif |
+| `gpt-oss:20b` | 13,8 Go | 20 Go | 3,6 Md sur 21 (MoE) | rapide, excellent raisonnement |
+| `qwen3:30b` ★ 32 Go | 18,6 Go | 28 Go | 3 Md sur 30 (MoE) | rapide : **meilleur compromis** |
+| `qwen3-next:80b` | 50,4 Go | 64 Go | 3 Md sur 80 (MoE) | rapide, grande qualité |
+| `gpt-oss:120b` | 65,4 Go | 96 Go | 5,1 Md sur 117 (MoE) | correct, le plus intelligent |
+
+Tous ces modèles savent appeler les outils de Jarvis (e-mails, fichiers, onglets, Blender…).
+
+- **Réglages automatiques** : sur un serveur sans GPU, choisir l'un de ces modèles coupe la *réflexion* (ou la met au minimum pour gpt-oss, qui ne peut pas la couper). Sur CPU, cette réflexion multiplie le temps de réponse. Le modèle est aussi gardé en mémoire 1 h, pour ne pas recharger des dizaines de Go depuis le disque à chaque question. Les deux se changent dans *Modèles IA > Réglages de génération*.
+- **Forcer une liste** : `install.sh --cpu` ou `--gpu`, ou `JARVIS_PROFILE=cpu` sous Windows.
+- **Conseils** : de la RAM rapide (DDR5, plusieurs canaux) compte plus que le nombre de cœurs. Gardez une fenêtre de contexte de 8 192 tokens. La reconnaissance vocale Whisper `small` ou `base` tourne bien sur CPU.
+
 ### Mettre Jarvis sur un serveur, pas à pas
 
 1. **Choisir la machine.** Un PC ou un mini-PC allumé en permanence, un serveur maison, ou un VPS. Linux (Ubuntu / Debian) est recommandé. Le modèle tourne sur cette machine :
    - 16 Go de RAM pour un modèle 7-8B ;
    - 8 Go de mémoire graphique pour gemma4:12b sur GPU.
 
-   Sans carte graphique, prenez un petit modèle, ou faites pointer Jarvis vers l'Ollama d'un autre PC avec `--ollama-url`.
+   Sans carte graphique, l'installeur propose des modèles optimisés CPU (voir ci-dessous). Vous pouvez aussi faire pointer Jarvis vers l'Ollama d'un autre PC avec `--ollama-url`.
 2. **Installer**, en SSH sur le serveur :
    ```bash
    curl -fsSL https://raw.githubusercontent.com/jsprpg/J.A.R.V.I.S/main/install.sh | sudo bash

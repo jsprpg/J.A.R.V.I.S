@@ -22,6 +22,7 @@ from .integrations import TYPES, manager
 from . import maildigest
 from . import files as fileslib
 from . import clientlink
+from . import hardware
 from . import updater
 from .reports import generate_report, scheduler
 
@@ -332,16 +333,32 @@ async def put_config(patch: dict[str, Any], who: str = Auth):
 
 
 # ----- modèles Ollama -----------------------------------------------------------------------------
+async def _hardware(running: list[dict] | None) -> dict:
+    """Matériel du serveur et ce qu'Ollama utilise vraiment (GPU ou seulement le CPU)."""
+    from urllib.parse import urlparse
+    hw = await asyncio.to_thread(hardware.detect)
+    host = urlparse(config.data.get("ollama_url", "")).hostname or ""
+    local = host in ("127.0.0.1", "localhost", "::1", "0.0.0.0")
+    uses = None
+    if running:
+        uses = "gpu" if any((m.get("size_vram") or 0) > 0 for m in running) else "cpu"
+    cpu_only = uses == "cpu" or (uses is None and local and not hw["gpu"])
+    return {**hw, "ollama_local": local, "ollama_uses": uses, "cpu_only": cpu_only,
+            "recommended_cpu": llm.recommend_cpu(hw["ram_gb"]) if local and hw["ram_gb"] else None}
+
+
 @app.get("/api/models")
 async def models(who: str = Auth):
+    base = {"catalog": llm.MODEL_CATALOG, "cpu_catalog": llm.CPU_CATALOG, "current": config.data["model"],
+            "think": config.data.get("think"), "keep_alive": config.data.get("keep_alive")}
     try:
         installed = await llm.list_models()
         running = await llm.running_models()
     except llm.OllamaError as e:
-        return {"online": False, "error": str(e), "installed": [], "running": [], "catalog": llm.MODEL_CATALOG,
-                "current": config.data["model"]}
-    return {"online": True, "installed": installed, "running": running, "catalog": llm.MODEL_CATALOG,
-            "current": config.data["model"]}
+        return {**base, "online": False, "error": str(e), "installed": [], "running": [],
+                "hardware": await _hardware(None)}
+    return {**base, "online": True, "installed": installed, "running": running,
+            "hardware": await _hardware(running)}
 
 
 @app.get("/api/models/info")
@@ -393,7 +410,25 @@ async def delete(name: str, who: str = Auth):
 async def select(body: ModelIn, who: str = Auth):
     config.set("model", body.name)
     db.log("models", f"Modèle actif : {body.name}")
-    return {"ok": True}
+    notes = []
+    try:
+        running = await llm.running_models()
+    except llm.OllamaError:
+        running = None
+    hw = await _hardware(running)
+    entry = llm.cpu_entry(body.name)
+    if hw["cpu_only"] and (entry or body.name.startswith("gpt-oss")):
+        # serveur sans carte graphique : réflexion coupée (ou minimale) et modèle gardé en mémoire plus longtemps
+        want = entry["think_cpu"] if entry else "low"
+        if config.data.get("think") != want:
+            config.set("think", want)
+            notes.append("réflexion " + ("minimale" if want == "low" else "désactivée") + " (plus rapide sur CPU)")
+        if config.data.get("keep_alive") in ("5m", "10m"):
+            config.set("keep_alive", llm.CPU_KEEP_ALIVE)
+            notes.append(f"modèle gardé en mémoire {llm.CPU_KEEP_ALIVE}")
+        if notes:
+            db.log("models", "Réglages CPU appliqués : " + ", ".join(notes))
+    return {"ok": True, "notes": notes}
 
 
 # ----- intégrations --------------------------------------------------------------------------------

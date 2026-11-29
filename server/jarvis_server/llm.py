@@ -28,6 +28,65 @@ MODEL_CATALOG = [
      "desc": "Qualité maximale, serveur costaud requis."},
 ]
 
+# Serveurs SANS carte graphique : sur CPU la vitesse dépend surtout des paramètres ACTIFS à chaque mot.
+# Les modèles « MoE » (mélange d'experts) sont gros (intelligents, si la RAM suit) mais n'activent qu'une petite
+# partie de leurs paramètres : ils restent rapides sur un processeur. think_cpu : réglage de réflexion conseillé.
+CPU_CATALOG = [
+    {"name": "granite4:micro-h", "size_gb": 1.9, "ram_gb": 4, "tools": True, "cpu": True, "speed": "très rapide",
+     "active": "3 Md", "think_cpu": False,
+     "desc": "IBM Granite 4 (hybride Mamba) : très léger, réponses rapides même sur un petit processeur."},
+    {"name": "qwen3:4b", "size_gb": 2.5, "ram_gb": 6, "tools": True, "cpu": True, "speed": "rapide",
+     "active": "4 Md", "think_cpu": False,
+     "desc": "Très bon en français et en outils pour sa taille. Idéal avec 8 Go de RAM."},
+    {"name": "granite4:tiny-h", "size_gb": 4.2, "ram_gb": 8, "tools": True, "cpu": True, "speed": "très rapide",
+     "active": "1 Md sur 7", "think_cpu": False,
+     "desc": "MoE : 7 milliards de paramètres dont 1 seul actif par mot. Conçu pour les agents et les outils."},
+    {"name": "ministral-3:8b", "size_gb": 6.0, "ram_gb": 10, "tools": True, "cpu": True, "speed": "correcte",
+     "active": "8 Md", "think_cpu": False,
+     "desc": "Mistral (français natif), modèle dense : plus lent qu'un MoE mais très naturel."},
+    {"name": "gpt-oss:20b", "size_gb": 13.8, "ram_gb": 20, "tools": True, "cpu": True, "speed": "rapide",
+     "active": "3,6 Md sur 21", "think_cpu": "low",
+     "desc": "OpenAI open-weight, MoE : excellent raisonnement et outils, rapide sur CPU avec 24 Go de RAM."},
+    {"name": "qwen3:30b", "size_gb": 18.6, "ram_gb": 28, "tools": True, "cpu": True, "speed": "rapide",
+     "active": "3 Md sur 30", "think_cpu": False,
+     "desc": "MoE : qualité d'un 30B à la vitesse d'un 3B. Le meilleur compromis avec 32 Go de RAM."},
+    {"name": "qwen3-next:80b", "size_gb": 50.4, "ram_gb": 64, "tools": True, "cpu": True, "speed": "rapide",
+     "active": "3 Md sur 80", "think_cpu": False,
+     "desc": "MoE très large : grande qualité, toujours 3 Md actifs. Serveur 64 Go de RAM."},
+    {"name": "gpt-oss:120b", "size_gb": 65.4, "ram_gb": 96, "tools": True, "cpu": True, "speed": "correcte",
+     "active": "5,1 Md sur 117", "think_cpu": "low",
+     "desc": "Le plus intelligent qui reste utilisable sur CPU. Serveur 96-128 Go de RAM."},
+]
+CPU_KEEP_ALIVE = "1h"           # sur CPU, recharger 20 Go depuis le disque prend du temps : on garde le modèle
+
+
+def cpu_entry(name: str) -> dict | None:
+    return next((c for c in CPU_CATALOG if c["name"] == name), None)
+
+
+def recommend_cpu(ram_gb: float) -> str:
+    """Meilleur modèle CPU pour la RAM disponible (on garde de la marge pour le système et le contexte)."""
+    best = CPU_CATALOG[0]["name"]
+    order = ["granite4:micro-h", "qwen3:4b", "granite4:tiny-h", "gpt-oss:20b", "qwen3:30b", "qwen3-next:80b",
+             "gpt-oss:120b"]
+    for name in order:
+        if ram_gb >= cpu_entry(name)["ram_gb"]:
+            best = name
+    return best
+
+
+def think_value(model: str, value: Any) -> Any:
+    """Réglage de réflexion compatible avec le modèle : gpt-oss ne se désactive pas, il se règle (low…high)."""
+    if value is None:
+        return None
+    gptoss = (model or "").startswith("gpt-oss")
+    if isinstance(value, str) and value in ("low", "medium", "high"):
+        # réflexion « minimale » : niveau low pour gpt-oss, désactivée pour les autres (le plus proche)
+        return value if gptoss else value != "low"
+    if gptoss and value is False:
+        return "low"
+    return bool(value)
+
 
 class OllamaError(RuntimeError):
     pass
@@ -119,10 +178,10 @@ async def chat(messages: list[dict], tools: list[dict] | None = None, model: str
         payload["tools"] = tools
     if fmt:
         payload["format"] = fmt          # sortie structurée : JSON conforme au schéma
-    if think is not None:
-        payload["think"] = think        # forcé par l'appelant (ex. extraction en masse : pas de réflexion)
+    if think is not None:                # forcé par l'appelant (ex. extraction en masse : pas de réflexion)
+        payload["think"] = think_value(payload["model"], think)
     elif config.data.get("think") is not None:
-        payload["think"] = bool(config.data["think"])
+        payload["think"] = think_value(payload["model"], config.data["think"])
     try:
         return await _request("POST", "/api/chat", timeout=600, json=payload)
     except OllamaError as e:

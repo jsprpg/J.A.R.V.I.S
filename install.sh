@@ -16,6 +16,8 @@
 #    --whisper TAILLE     tiny | base | small | medium | large-v3   (défaut small)
 #    --ollama-url URL     utiliser un Ollama existant (autre machine / GPU)
 #    --dir CHEMIN         dossier d'installation (défaut /opt/jarvis)
+#    --cpu | --gpu        forcer la liste de modèles optimisés CPU (serveur sans carte
+#                         graphique) ou GPU ; par défaut selon le matériel détecté
 #    --yes                aucune question : valeurs par défaut
 #    --update             mettre à jour une installation existante (code + dépendances
 #                         + redémarrage), sans rien demander : c'est ce que fait le
@@ -30,6 +32,7 @@ DATA_DIR="/var/lib/jarvis"
 SERVICE_USER="jarvis"
 
 MODEL="" PORT="" PASSWORD="" PANEL="" VOICE="" WHISPER="" OLLAMA_URL="" ASSUME_YES=0 UPDATE_ONLY=0 NO_RESTART=0
+PROFILE="" CPU_TUNING=0
 
 C0=$'\e[0m'; CB=$'\e[1m'; CC=$'\e[36m'; CG=$'\e[32m'; CY=$'\e[33m'; CR=$'\e[31m'; CD=$'\e[2m'
 say()  { printf '%s\n' "${CC}▸${C0} $*"; }
@@ -82,6 +85,8 @@ parse_args() {
       --whisper) WHISPER="$2"; shift 2 ;;
       --ollama-url) OLLAMA_URL="$2"; shift 2 ;;
       --dir) INSTALL_DIR="$2"; shift 2 ;;
+      --cpu) PROFILE="cpu"; shift ;;
+      --gpu) PROFILE="gpu"; shift ;;
       --yes|-y) ASSUME_YES=1; shift ;;
       --update) UPDATE_ONLY=1; ASSUME_YES=1; shift ;;
       --no-restart) NO_RESTART=1; shift ;;
@@ -99,8 +104,8 @@ detect_system() {
   GPU="aucun"
   if command -v nvidia-smi >/dev/null 2>&1; then
     GPU="NVIDIA $(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null | head -1)"
-  elif lspci 2>/dev/null | grep -qiE 'vga.*(amd|radeon)'; then
-    GPU="AMD (ROCm)"
+  elif lspci 2>/dev/null | grep -iE 'vga|3d|display' | grep -qiE 'radeon (rx|pro|vii)|instinct|navi [0-9]+|vega (10|20)'; then
+    GPU="AMD (ROCm)"            # carte dédiée uniquement : les puces graphiques intégrées ne servent pas à Ollama
   fi
   ARCH=$(uname -m)
   HAS_SYSTEMD=0
@@ -197,30 +202,59 @@ choose_options() {
 
   # --- Modèle Ollama -------------------------------------------------------------
   if [[ -z "$MODEL" ]]; then
-    local names=(llama3.2:3b qwen2.5:7b llama3.1:8b mistral-nemo:12b qwen2.5:14b mistral-small:24b qwen2.5:32b llama3.3:70b)
-    local sizes=(2.0 4.7 4.9 7.1 9.0 14 20 43)
-    local ram=(4 8 8 12 16 24 32 64)
-    local desc=("très léger, petites machines / Raspberry Pi" "excellent en français + outils (recommandé)" "polyvalent, rapide" "Mistral, français natif" "plus intelligent" "très bonne qualité, GPU conseillé" "haut de gamme, GPU 24 Go" "qualité maximale")
-    local rec=1
-    (( RAM_GB < 7 )) && rec=0
-    (( RAM_GB >= 20 )) && rec=4
-    (( RAM_GB >= 40 )) && rec=6
-    echo
-    echo "  Modèle d'IA (Ollama) — RAM détectée : ${RAM_GB} Go"
-    for i in "${!names[@]}"; do
-      local mark="  "; [[ $i -eq $rec ]] && mark="${CG}★${C0} "
-      local warnram=""; (( ${ram[$i]} > RAM_GB + 2 )) && warnram=" ${CY}(RAM insuffisante ?)${C0}"
-      printf "   %s%d) %-18s %5s Go  %s%s\n" "$mark" $((i + 1)) "${names[$i]}" "${sizes[$i]}" "${desc[$i]}" "$warnram"
+    # Deux listes : avec carte graphique (GPU) ou optimisée CPU (serveur avec de la RAM mais sans GPU).
+    # Sur CPU, la vitesse dépend des paramètres ACTIFS : les modèles « MoE » restent rapides malgré leur taille.
+    local profile="gpu"; [[ "$GPU" == "aucun" ]] && profile="cpu"
+    [[ -n "$PROFILE" ]] && profile="$PROFILE"
+    while true; do
+      local names sizes ram desc rec
+      if [[ "$profile" == "cpu" ]]; then
+        names=(granite4:micro-h qwen3:4b granite4:tiny-h ministral-3:8b gpt-oss:20b qwen3:30b qwen3-next:80b gpt-oss:120b)
+        sizes=(1.9 2.5 4.2 6.0 13.8 18.6 50.4 65.4)
+        ram=(4 6 8 10 20 28 64 96)
+        desc=("très rapide, petites machines" "très bon en français pour sa taille" "MoE 1 Md actif sur 7 : très rapide" "Mistral, français natif (dense, plus lent)" "MoE 3,6 Md actifs sur 21 : raisonnement + outils" "MoE 3 Md actifs sur 30 : meilleur compromis" "MoE 3 Md actifs sur 80 : grande qualité" "MoE 5,1 Md actifs sur 117 : le plus intelligent")
+        rec=0
+        (( RAM_GB >= 6 )) && rec=1; (( RAM_GB >= 8 )) && rec=2; (( RAM_GB >= 20 )) && rec=4
+        (( RAM_GB >= 28 )) && rec=5; (( RAM_GB >= 64 )) && rec=6; (( RAM_GB >= 96 )) && rec=7
+        echo
+        echo "  Modèle d'IA optimisé CPU (pas de carte graphique détectée) — RAM : ${RAM_GB} Go"
+      else
+        names=(llama3.2:3b qwen2.5:7b llama3.1:8b mistral-nemo:12b qwen2.5:14b mistral-small:24b qwen2.5:32b llama3.3:70b)
+        sizes=(2.0 4.7 4.9 7.1 9.0 14 20 43)
+        ram=(4 8 8 12 16 24 32 64)
+        desc=("très léger, petites machines / Raspberry Pi" "excellent en français + outils (recommandé)" "polyvalent, rapide" "Mistral, français natif" "plus intelligent" "très bonne qualité, GPU conseillé" "haut de gamme, GPU 24 Go" "qualité maximale")
+        rec=1
+        (( RAM_GB < 7 )) && rec=0
+        (( RAM_GB >= 20 )) && rec=4
+        (( RAM_GB >= 40 )) && rec=6
+        echo
+        echo "  Modèle d'IA (Ollama) — RAM détectée : ${RAM_GB} Go · GPU : $GPU"
+      fi
+      for i in "${!names[@]}"; do
+        local mark="  "; [[ $i -eq $rec ]] && mark="${CG}★${C0} "
+        local warnram=""; (( ${ram[$i]} > RAM_GB + 2 )) && warnram=" ${CY}(RAM insuffisante ?)${C0}"
+        printf "   %s%d) %-18s %5s Go  %s%s\n" "$mark" $((i + 1)) "${names[$i]}" "${sizes[$i]}" "${desc[$i]}" "$warnram"
+      done
+      echo "     9) Autre modèle (saisir le nom Ollama)"
+      if [[ "$profile" == "cpu" ]]; then echo "     0) Voir les modèles pour carte graphique"
+      else echo "     0) Voir les modèles optimisés CPU (serveur sans carte graphique)"; fi
+      ask "Votre choix" "$((rec + 1))"
+      if [[ "$REPLY" == "0" ]]; then
+        [[ "$profile" == "cpu" ]] && profile="gpu" || profile="cpu"
+        continue
+      elif [[ "$REPLY" == "9" ]]; then
+        ask "Nom du modèle (ex. gemma3:12b)" "${names[$rec]}"; MODEL="$REPLY"
+      elif [[ "$REPLY" =~ ^[1-8]$ ]]; then
+        MODEL="${names[$((REPLY - 1))]}"
+      else
+        MODEL="$REPLY"
+      fi
+      break
     done
-    echo "     9) Autre modèle (saisir le nom Ollama)"
-    ask "Votre choix" "$((rec + 1))"
-    if [[ "$REPLY" == "9" ]]; then
-      ask "Nom du modèle (ex. gemma3:12b)" "qwen2.5:7b"; MODEL="$REPLY"
-    elif [[ "$REPLY" =~ ^[1-8]$ ]]; then
-      MODEL="${names[$((REPLY - 1))]}"
-    else
-      MODEL="$REPLY"
-    fi
+  fi
+  # Serveur sans GPU : réflexion coupée (minimale pour gpt-oss) et modèle gardé en mémoire 1 h
+  if [[ "$GPU" == "aucun" || "$PROFILE" == "cpu" ]]; then
+    CPU_TUNING=1
   fi
 
   # --- Port ---------------------------------------------------------------------
@@ -243,7 +277,8 @@ choose_options() {
   # --- Mot de passe -----------------------------------------------------------
   if [[ -z "$PASSWORD" ]]; then
     if [[ $ASSUME_YES -eq 1 ]]; then
-      PASSWORD="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 14)"
+      # « || true » : head ferme le tube, tr reçoit SIGPIPE ; avec pipefail cela arrêterait l'installation
+      PASSWORD="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 14 || true)"
       GENERATED_PASSWORD=1
     else
       echo; ask_secret
@@ -291,10 +326,16 @@ configure() {
   say "Configuration de Jarvis…"
   local stt_arg="off" tts_arg="off"
   if [[ "$VOICE" == "on" ]]; then stt_arg="${WHISPER:-small}"; tts_arg="on"; fi
-  local out
+  local out cpu_args=()
+  if [[ $CPU_TUNING -eq 1 ]]; then
+    # sur CPU, la réflexion des modèles « thinking » multiplie le temps de réponse
+    if [[ "$MODEL" == gpt-oss* ]]; then cpu_args=(--think low); else cpu_args=(--think off); fi
+    cpu_args+=(--keep-alive 1h)
+    say "Serveur sans GPU : réflexion ${cpu_args[1]}, modèle gardé en mémoire 1 h"
+  fi
   out=$(cd "$INSTALL_DIR/server" && sudo -u "$SERVICE_USER" env JARVIS_DATA="$DATA_DIR" "$INSTALL_DIR/venv/bin/python" -m jarvis_server setup \
       --model "$MODEL" --port "$PORT" --panel "$PANEL" --ollama-url "$OLLAMA_URL" \
-      --stt "$stt_arg" --tts "$tts_arg" --password "$PASSWORD" --create-token "PC")
+      --stt "$stt_arg" --tts "$tts_arg" --password "$PASSWORD" --create-token "PC" ${cpu_args[@]+"${cpu_args[@]}"})
   CLIENT_TOKEN="$(printf '%s\n' "$out" | sed -n 's/^JETON_CLIENT=//p')"
   ok "Configuration enregistrée dans $DATA_DIR"
 }

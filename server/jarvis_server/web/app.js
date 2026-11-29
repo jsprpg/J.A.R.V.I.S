@@ -817,6 +817,19 @@ VIEWS.models = async (root) => {
   const names = installed.map((x) => x.name);
   const running = new Set((m.running || []).map((x) => x.name));
   const opt = cfg.options || {};
+  const hw = m.hardware || {};
+  const cpuFirst = !!hw.cpu_only;
+  const card = (c) => `<div class="card model-card${c.name === hw.recommended_cpu && cpuFirst ? ' rec' : ''}">
+        <div class="row"><b class="mono">${esc(c.name)}</b>${c.name === hw.recommended_cpu && cpuFirst ? '<span class="badge accent">★ conseillé</span>' : ''}<span class="spacer"></span>${names.includes(c.name) ? '<span class="badge good">installé</span>' : ''}</div>
+        <p class="muted small" style="margin:6px 0 10px">${esc(c.desc)}</p>
+        <div class="row small" style="flex-wrap:wrap"><span class="badge">${String(c.size_gb).replace('.', ',')} Go</span><span class="badge ${hw.ram_gb && c.ram_gb > hw.ram_gb ? 'bad' : ''}">RAM ≥ ${c.ram_gb} Go</span>${c.active ? `<span class="badge">${esc(c.active)} actifs</span>` : ''}${c.speed ? `<span class="badge good">CPU : ${esc(c.speed)}</span>` : ''}${c.tools ? '<span class="badge accent">outils</span>' : ''}<span class="spacer"></span>
+        ${names.includes(c.name) ? (c.name === m.current ? '' : `<button class="btn sm" data-use="${c.name}">Utiliser</button>`) : `<button class="btn sm" data-pull="${c.name}">Télécharger</button>`}</div></div>`;
+  const gpuGroup = `<h3 class="model-group">Avec carte graphique (GPU)</h3><div class="grid g3">${m.catalog.map(card).join('')}</div>`;
+  const cpuGroup = `<h3 class="model-group">Optimisés CPU — serveur avec de la RAM mais sans carte graphique</h3>
+    <p class="help">Sur processeur, la vitesse dépend des paramètres <b>actifs</b> à chaque mot : les modèles « MoE » sont gros (donc intelligents) mais n’en activent qu’une petite partie, ils restent rapides. En choisissant l’un d’eux sur un serveur sans GPU, Jarvis coupe la réflexion et garde le modèle en mémoire ${'1 h'} pour répondre plus vite.</p>
+    <div class="grid g3">${(m.cpu_catalog || []).map(card).join('')}</div>`;
+  const hwLine = hw.ram_gb ? `<div class="hw-line ${cpuFirst ? 'cpu' : ''}">${icon('models')}<div>Serveur : <b>${String(hw.ram_gb).replace('.', ',')} Go de RAM</b> · ${hw.cpu_threads} threads · carte graphique : <b>${esc(hw.gpu || 'aucune utilisable')}</b>${hw.ollama_local ? '' : ' · Ollama tourne sur une autre machine'}${hw.ollama_uses ? ` · Ollama utilise actuellement le <b>${hw.ollama_uses === 'gpu' ? 'GPU' : 'CPU seul'}</b>` : ''}
+      ${cpuFirst ? `<br><span class="small">Pas de GPU : les modèles optimisés CPU sont affichés en premier${hw.recommended_cpu ? ` — conseillé pour cette RAM : <b class="mono">${esc(hw.recommended_cpu)}</b>` : ''}.</span>` : ''}</div></div>` : '';
   root.innerHTML = head('Modèles IA', 'Configurateur Ollama : choisissez, téléchargez et réglez le modèle utilisé par Jarvis.') +
     (!m.online ? `<div class="card" style="border-color:rgba(239,68,68,.4)"><b>Ollama est injoignable</b><p class="muted">${esc(m.error)}</p><p class="muted">Vérifiez l’URL dans Paramètres ou lancez <code>ollama serve</code>.</p></div>` : '') + `
     <div class="card">
@@ -841,11 +854,8 @@ VIEWS.models = async (root) => {
       <div class="row" style="margin-bottom:14px"><input id="pull-name" placeholder="Nom Ollama (ex. qwen2.5:7b, llama3.2:3b, mistral…)" style="max-width:420px"><button class="btn primary" id="pull-btn">${icon('download')}Télécharger</button>
         <a class="small" href="https://ollama.com/library" target="_blank" rel="noopener">Bibliothèque Ollama ↗</a></div>
       <div id="pull-progress" class="hidden" style="margin-bottom:14px"><div class="row small"><span id="pull-label"></span><span class="spacer"></span><span id="pull-pct" class="mono"></span></div><div class="progress"><div id="pull-bar"></div></div></div>
-      <div class="grid g3">${m.catalog.map((c) => `<div class="card" style="padding:14px;background:var(--surface-2)">
-        <div class="row"><b class="mono">${esc(c.name)}</b><span class="spacer"></span>${names.includes(c.name) ? '<span class="badge good">installé</span>' : ''}</div>
-        <p class="muted small" style="margin:6px 0 10px">${esc(c.desc)}</p>
-        <div class="row small"><span class="badge">${c.size_gb} Go</span><span class="badge">RAM ≥ ${c.ram_gb} Go</span>${c.tools ? '<span class="badge accent">outils</span>' : ''}<span class="spacer"></span>
-        ${names.includes(c.name) ? (c.name === m.current ? '' : `<button class="btn sm" data-use="${c.name}">Utiliser</button>`) : `<button class="btn sm" data-pull="${c.name}">Télécharger</button>`}</div></div>`).join('')}</div>
+      ${hwLine}
+      ${cpuFirst ? cpuGroup + gpuGroup : gpuGroup + cpuGroup}
     </div>
     <div class="card">
       <div class="card-head"><h2>Réglages de génération</h2><button class="btn primary" id="save-gen">Enregistrer</button></div>
@@ -855,7 +865,7 @@ VIEWS.models = async (root) => {
         <label class="field">Pénalité de répétition<input type="number" id="o-repeat_penalty" step="0.05" min="0.8" max="2" value="${opt.repeat_penalty ?? 1.1}"></label>
         <label class="field">Fenêtre de contexte (num_ctx)<select id="o-num_ctx">${[2048, 4096, 8192, 16384, 32768, 65536, 131072].map((v) => `<option value="${v}" ${+opt.num_ctx === v ? 'selected' : ''}>${fmt(v)} tokens</option>`).join('')}</select><span class="help">Plus grand = plus de mémoire vive.</span></label>
         <label class="field">Garder en mémoire (keep_alive)<select id="keep_alive">${['5m', '10m', '30m', '1h', '24h', '-1'].map((v) => `<option ${cfg.keep_alive === v ? 'selected' : ''} value="${v}">${v === '-1' ? 'toujours' : v}</option>`).join('')}</select></label>
-        <label class="field">Mode réflexion (modèles « thinking »)<select id="think"><option value="" ${cfg.think == null ? 'selected' : ''}>Par défaut du modèle</option><option value="false" ${cfg.think === false ? 'selected' : ''}>Désactivé (plus rapide)</option><option value="true" ${cfg.think === true ? 'selected' : ''}>Activé</option></select></label>
+        <label class="field">Mode réflexion (modèles « thinking »)<select id="think"><option value="" ${cfg.think == null ? 'selected' : ''}>Par défaut du modèle</option><option value="false" ${cfg.think === false ? 'selected' : ''}>Désactivé (plus rapide)</option><option value="low" ${cfg.think === 'low' ? 'selected' : ''}>Minimale (gpt-oss, conseillé sur CPU)</option><option value="true" ${cfg.think === true ? 'selected' : ''}>Activé</option></select></label>
         <label class="field">Mémoire de conversation (échanges)<input type="number" id="history_turns" min="0" max="50" value="${cfg.history_turns}"></label>
         <label class="check" style="align-self:end"><input type="checkbox" id="tools_enabled" ${cfg.tools_enabled ? 'checked' : ''}> Autoriser les outils (intégrations, stats…)</label>
       </div>
@@ -876,7 +886,11 @@ VIEWS.models = async (root) => {
 
   $('#o-temperature').oninput = (e) => ($('#temp-v').textContent = e.target.value);
   $('#o-top_p').oninput = (e) => ($('#topp-v').textContent = e.target.value);
-  const select = async (name) => { await api('/api/models/select', { json: { name } }); toast(`Modèle actif : ${name}`, 'success'); refreshStatus(); route(); };
+  const select = async (name) => {
+    const r = await api('/api/models/select', { json: { name } });
+    toast(`Modèle actif : ${name}${r.notes && r.notes.length ? ' — ' + r.notes.join(', ') : ''}`, 'success');
+    refreshStatus(); route();
+  };
   $('#apply-model').onclick = (e) => guard(e.currentTarget, () => select($('#active-model').value));
   $$('[data-use]').forEach((b) => (b.onclick = () => guard(b, () => select(b.dataset.use))));
   $$('[data-del]').forEach((b) => (b.onclick = () => {
@@ -923,7 +937,7 @@ VIEWS.models = async (root) => {
     const think = $('#think').value;
     await api('/api/config', { method: 'PUT', json: {
       options: { temperature: +$('#o-temperature').value, top_p: +$('#o-top_p').value, repeat_penalty: +$('#o-repeat_penalty').value, num_ctx: +$('#o-num_ctx').value },
-      keep_alive: $('#keep_alive').value, think: think === '' ? null : think === 'true',
+      keep_alive: $('#keep_alive').value, think: think === '' ? null : think === 'low' ? 'low' : think === 'true',
       history_turns: +$('#history_turns').value, tools_enabled: $('#tools_enabled').checked, system_prompt: $('#system_prompt').value,
     } });
     toast('Réglages enregistrés', 'success');

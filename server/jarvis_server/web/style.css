@@ -280,3 +280,11 @@ details.card[open] > summary::before { transform: rotate(90deg); }
 .upd-log { max-height: 280px; overflow: auto; margin: 10px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--bg, #060a12); border: 1px solid var(--border); font: 12px/1.5 Consolas, monospace; white-space: pre-wrap; }
 .upd-check { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 p.help { font-size: 12px; color: var(--text-muted); margin: 6px 0 0; }
+
+/* ---------- modèles : CPU / GPU */
+.model-group { margin: 18px 0 8px; font-size: 13px; color: var(--text-secondary); font-weight: 600; }
+.model-card { padding: 14px; background: var(--surface-2); }
+.model-card.rec { border-color: rgba(34, 211, 238, 0.55); box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.25) inset; }
+.hw-line { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); margin-bottom: 6px; line-height: 1.5; }
+.hw-line.cpu { border-color: rgba(245, 158, 11, 0.45); }
+.hw-line svg { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--accent); }

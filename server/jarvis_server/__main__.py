@@ -41,6 +41,10 @@ def cmd_setup(args) -> None:
         patch["tts"] = {"enabled": args.tts != "off", **({"voice": args.tts} if args.tts not in ("on", "off") else {})}
     if args.num_ctx:
         patch["options"] = {"num_ctx": int(args.num_ctx)}
+    if args.think:
+        patch["think"] = {"default": None, "on": True, "off": False}.get(args.think, args.think)
+    if args.keep_alive:
+        patch["keep_alive"] = args.keep_alive
     if patch:
         config.update(patch)
     if args.password:
@@ -92,6 +96,9 @@ def main(argv=None) -> None:
     s.add_argument("--stt", help="on | off | nom du modèle whisper (tiny, base, small, medium, large-v3)")
     s.add_argument("--tts", help="on | off | nom de la voix Piper")
     s.add_argument("--num-ctx")
+    s.add_argument("--think", choices=["default", "on", "off", "low"],
+                   help="réflexion des modèles « thinking » (off ou low conseillé sur CPU)")
+    s.add_argument("--keep-alive", help="durée de maintien du modèle en mémoire (ex. 10m, 1h)")
     s.add_argument("--create-token", metavar="NOM")
     s.set_defaults(func=cmd_setup)
 

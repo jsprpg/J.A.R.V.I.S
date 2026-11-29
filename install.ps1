@@ -41,7 +41,10 @@ function Install-Jarvis {
 
     $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
     $gpu = (Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join ", "
-    Ok "Machine : $ramGB Go RAM - GPU : $gpu"
+    # Carte utilisable par Ollama : NVIDIA ou Radeon dediee. Les puces integrees (Intel, Radeon Graphics) ne comptent pas.
+    $hasGpu = $gpu -match "NVIDIA|Radeon (RX|PRO|VII)|Instinct"
+    if ($env:JARVIS_PROFILE -eq "cpu") { $hasGpu = $false } elseif ($env:JARVIS_PROFILE -eq "gpu") { $hasGpu = $true }
+    Ok ("Machine : $ramGB Go RAM - GPU : $gpu" + $(if ($hasGpu) { "" } else { " (aucun utilisable : modeles optimises CPU)" }))
 
     # --- Python -------------------------------------------------------------------------
     $python = $null
@@ -126,16 +129,29 @@ function Install-Jarvis {
 
     $model = $env:JARVIS_MODEL
     if (-not $model) {
-        $catalog = @(
-            @("llama3.2:3b", 2.0, 4, "tres leger"), @("qwen2.5:7b", 4.7, 8, "excellent en francais + outils"),
-            @("llama3.1:8b", 4.9, 8, "polyvalent"), @("mistral-nemo:12b", 7.1, 12, "Mistral, francais natif"),
-            @("qwen2.5:14b", 9.0, 16, "plus intelligent"), @("mistral-small:24b", 14, 24, "tres bonne qualite, GPU"),
-            @("qwen2.5:32b", 20, 32, "haut de gamme"), @("llama3.3:70b", 43, 64, "qualite maximale"))
-        $rec = 1; if ($ramGB -lt 7) { $rec = 0 }; if ($ramGB -ge 20) { $rec = 4 }; if ($ramGB -ge 40) { $rec = 6 }
+        if ($hasGpu) {
+            $catalog = @(
+                @("llama3.2:3b", 2.0, 4, "tres leger"), @("qwen2.5:7b", 4.7, 8, "excellent en francais + outils"),
+                @("llama3.1:8b", 4.9, 8, "polyvalent"), @("mistral-nemo:12b", 7.1, 12, "Mistral, francais natif"),
+                @("qwen2.5:14b", 9.0, 16, "plus intelligent"), @("mistral-small:24b", 14, 24, "tres bonne qualite, GPU"),
+                @("qwen2.5:32b", 20, 32, "haut de gamme"), @("llama3.3:70b", 43, 64, "qualite maximale"))
+            $rec = 1; if ($ramGB -lt 7) { $rec = 0 }; if ($ramGB -ge 20) { $rec = 4 }; if ($ramGB -ge 40) { $rec = 6 }
+            $title = "Modele d'IA (RAM detectee : $ramGB Go)"
+        } else {
+            # Sans carte graphique : la vitesse depend des parametres ACTIFS ; les modeles MoE restent rapides sur CPU
+            $catalog = @(
+                @("granite4:micro-h", 1.9, 4, "tres rapide, petites machines"), @("qwen3:4b", 2.5, 6, "tres bon en francais pour sa taille"),
+                @("granite4:tiny-h", 4.2, 8, "MoE 1 Md actif sur 7 : tres rapide"), @("ministral-3:8b", 6.0, 10, "Mistral, francais natif (plus lent)"),
+                @("gpt-oss:20b", 13.8, 20, "MoE 3,6 Md actifs sur 21 : raisonnement"), @("qwen3:30b", 18.6, 28, "MoE 3 Md actifs sur 30 : meilleur compromis"),
+                @("qwen3-next:80b", 50.4, 64, "MoE 3 Md actifs sur 80 : grande qualite"), @("gpt-oss:120b", 65.4, 96, "MoE 5,1 Md actifs sur 117"))
+            $rec = 0
+            foreach ($pair in @(@(6, 1), @(8, 2), @(20, 4), @(28, 5), @(64, 6), @(96, 7))) { if ($ramGB -ge $pair[0]) { $rec = $pair[1] } }
+            $title = "Modele d'IA optimise CPU (pas de carte graphique utilisable) - RAM : $ramGB Go"
+        }
         $installed = @()
         try { $installed = @((Invoke-RestMethod "$ollamaUrl/api/tags").models.name) } catch {}
         Write-Host ""
-        Write-Host "  Modele d'IA (RAM detectee : $ramGB Go) :"
+        Write-Host "  $title :"
         for ($i = 0; $i -lt $catalog.Count; $i++) {
             $c = $catalog[$i]
             $star = if ($i -eq $rec) { "*" } else { " " }
@@ -200,7 +216,13 @@ function Install-Jarvis {
     $stt = if ($voice -eq "on") { $whisper } else { "off" }
     $tts = if ($voice -eq "on") { "on" } else { "off" }
     Push-Location (Join-Path $AppDir "server")
-    $out = & $py -m jarvis_server setup --model $model --port $port --panel $panel --ollama-url $ollamaUrl --stt $stt --tts $tts --password $password --create-token "PC"
+    $cpuArgs = @()
+    if (-not $hasGpu) {
+        # sur CPU, la reflexion des modeles "thinking" multiplie le temps de reponse ; on garde le modele charge 1 h
+        $cpuArgs = @("--think", $(if ($model -like "gpt-oss*") { "low" } else { "off" }), "--keep-alive", "1h")
+        Say "Serveur sans GPU : reflexion $($cpuArgs[1]), modele garde en memoire 1 h"
+    }
+    $out = & $py -m jarvis_server setup --model $model --port $port --panel $panel --ollama-url $ollamaUrl --stt $stt --tts $tts --password $password --create-token "PC" @cpuArgs
     Pop-Location
     $token = (($out | Select-String "^JETON_CLIENT=(.+)$").Matches | Select-Object -First 1).Groups[1].Value
     Ok "Configuration enregistree dans $DataDir"
