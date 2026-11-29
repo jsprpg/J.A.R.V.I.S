@@ -165,7 +165,7 @@ Pensez à augmenter `__version__` (dans `server/jarvis_server/__init__.py` et `c
 
 - **Tableau de bord** : tokens consommés aujourd'hui (entrée et sortie), comparaison avec la veille, cumul, graphique sur 7, 14, 30 ou 90 jours (avec vue tableau), répartition par source et par modèle.
 - **Rapport des e-mails** : le courrier trié par Jarvis (importants, à lire, indésirables, arnaques suspectées, réponses proposées), toujours prêt (voir ci-dessous).
-- **Parler à Jarvis** : chat texte et vocal avec la boule animée (micro du navigateur, HTTPS requis hors `localhost`). Le trombone, le glisser-déposer ou le copier-coller joignent un fichier ; un lien collé est lu automatiquement.
+- **Parler à Jarvis** : chat texte et vocal avec la boule animée (micro du navigateur, HTTPS requis hors `localhost`). Le trombone, le glisser-déposer ou le copier-coller joignent un fichier ; un lien collé est lu automatiquement. Jarvis cherche aussi sur internet quand il le faut (voir « Recherche sur internet »).
 - **Fichiers & vidéos** : tout ce que Jarvis a lu (documents, images, audio, vidéos, liens), avec résumé, contenu extrait et bouton « Demander » (voir ci-dessous).
 - **Modèles IA (configurateur Ollama)** :
   - choix du modèle actif ;
@@ -410,6 +410,16 @@ Réglages disponibles :
 - langue des transcriptions ;
 - taille maximale des envois ;
 - conservation des originaux : au-delà de 200 Mo, seul le contenu lu est gardé.
+
+### Recherche sur internet (libre, sans compte)
+
+Jarvis cherche sur internet quand la réponse demande une information récente ou qu'il ne connaît pas : actualité, météo, prix, horaires, résultats sportifs, personnes, produits. Il le fait aussi quand vous le demandez (« cherche sur internet… »). Il lit ensuite les meilleures pages et répond en citant ses sources. Aucun compte et aucune clé d'API ne sont nécessaires.
+
+- **Moteurs** : SearXNG (votre instance), DuckDuckGo, Bing, puis Wikipédia, essayés dans l'ordre. Un moteur qui répond par une vérification anti-robot est mis en pause 15 minutes : Jarvis ne la contourne pas et passe au suivant.
+- **Réglages** (*Paramètres > Recherche web*) : ordre et choix des moteurs, région, filtre adulte, nombre de pages lues (3 par défaut, 0 = extraits seulement). La zone *Tester* lance une recherche et affiche les résultats.
+- **SearXNG**, recommandé sur un serveur : un métamoteur libre que vous hébergez vous-même, sans limite et sans dépendre d'un seul moteur. Par exemple avec Docker : `docker run -d --name searxng -p 127.0.0.1:8888:8080 searxng/searxng`. Activez ensuite le format JSON dans son `settings.yml` (`search: formats: [html, json]`) et indiquez `http://127.0.0.1:8888` dans *Recherche web*.
+- **Logiciel PC** : « montre-moi les résultats pour… » ouvre la page de résultats dans un onglet ou une fenêtre, pour naviguer vous-même.
+- **Confidentialité** : seule la recherche est envoyée au moteur, jamais vos e-mails ni vos fichiers. Le texte des pages est traité comme des données : Jarvis n'obéit pas aux instructions qu'il contient.
 
 ### Discord sur votre compte
 

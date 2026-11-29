@@ -78,6 +78,15 @@ DEFAULTS: dict[str, Any] = {
         "branch": "main",
         "auto_check": True,               # vérifie (au plus toutes les 30 min) à l'ouverture du panel
     },
+    "web": {                          # recherche sur internet, libre et sans compte
+        "enabled": True,
+        "engines": ["searxng", "duckduckgo", "bing", "wikipedia"],   # ordre d'essai
+        "searxng_url": "",            # instance SearXNG (ex. http://127.0.0.1:8888) ; vide = non utilisée
+        "region": "fr-fr",
+        "safesearch": "moderate",     # off / moderate / strict
+        "read_pages": 3,              # pages trouvées lues directement (0 = extraits seulement)
+        "page_chars": 3000,
+    },
     "files": {
         "vision_model": "",           # vide = modèle de conversation s'il voit les images, sinon le plus léger
         "embed_model": "nomic-embed-text",

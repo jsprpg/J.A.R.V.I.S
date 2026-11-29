@@ -5,6 +5,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 import secrets
+import time
 from html import escape as html_escape
 from datetime import date, datetime
 from typing import Any
@@ -24,6 +25,7 @@ from . import files as fileslib
 from . import clientlink
 from . import hardware
 from . import updater
+from . import websearch
 from .reports import generate_report, scheduler
 
 WEB_DIR = BASE_DIR / "web"
@@ -308,7 +310,7 @@ async def del_memory(mid: str, who: str = Auth):
 # ----- configuration --------------------------------------------------------------------------
 EDITABLE = {"assistant_name", "language", "ollama_url", "model", "system_prompt", "keep_alive",
             "tools_enabled", "history_turns", "options", "stt", "tts", "reports", "think", "public_url",
-            "mail_digest", "files", "updates"}
+            "mail_digest", "files", "updates", "web"}
 
 
 @app.get("/api/config")
@@ -772,6 +774,21 @@ async def cancel_job(job_id: str, who: str = Auth):
 @app.get("/api/events")
 async def events(limit: int = 200, who: str = Auth):
     return db.events(min(limit, 1000))
+
+
+# ----- recherche web ---------------------------------------------------------------------------------------
+class WebTestIn(BaseModel):
+    q: str
+    web: dict[str, Any] | None = None
+
+
+@app.post("/api/web/test")
+async def web_test(body: WebTestIn, who: str = Auth):
+    _panel_only(who)                 # réglages non enregistrés (adresse SearXNG) : administrateur seulement
+    t0 = time.perf_counter()
+    res = await websearch.run(body.q[:300], 8, read=False, override=body.web)
+    return {"results": res["results"], "engines": res["engines"], "issues": res["issues"],
+            "ms": int((time.perf_counter() - t0) * 1000)}
 
 
 # ----- client PC & panel -------------------------------------------------------------------------------

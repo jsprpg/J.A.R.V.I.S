@@ -48,6 +48,7 @@ const ICONS = {
   slides: '<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M2 4h20M12 16v5M8 21l4-5 4 5"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
 };
 const icon = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.plug}</svg>`;
 
@@ -1639,6 +1640,7 @@ VIEWS.settings = async (root) => {
         <button class="btn" id="tts-test">${icon('speaker')}Écouter</button></div>
       <div class="row small muted" style="margin-top:10px">${Object.values(voices.engines).map((e) => `<span class="badge ${e.installed ? (e.local ? 'good' : 'warn') : ''}">${esc(e.label)}${e.installed ? '' : ' — non installé'}</span>`).join('')}</div>
     </div>
+    ${webCard(cfg.web || {})}
     <div class="card"><div class="card-head"><h2>Mot de passe du panel</h2></div>
       <form class="grid g3 form" id="pw-form"><input type="password" id="pw-cur" placeholder="Mot de passe actuel" autocomplete="current-password"><input type="password" id="pw-new" placeholder="Nouveau mot de passe" autocomplete="new-password"><button class="btn primary">Changer</button></form></div>`;
   $('#save-gen').onclick = (e) => guard(e.currentTarget, async () => {
@@ -1674,7 +1676,58 @@ VIEWS.settings = async (root) => {
     preview.play();
   });
   $('#pw-form').onsubmit = (e) => { e.preventDefault(); guard(null, async () => { await api('/api/auth/password', { method: 'PUT', json: { current: $('#pw-cur').value, new: $('#pw-new').value } }); toast('Mot de passe modifié', 'success'); e.target.reset(); }); };
+  bindWebCard(root);
 };
+
+// Recherche web libre : moteurs dans l'ordre d'essai, instance SearXNG optionnelle, test en direct
+const WEB_ENGINES = [['searxng', 'SearXNG (votre instance)'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['wikipedia', 'Wikipédia']];
+function webCard(w) {
+  const order = [...(w.engines || []), ...WEB_ENGINES.map(([k]) => k).filter((k) => !(w.engines || []).includes(k))];
+  const on = new Set(w.engines || WEB_ENGINES.map(([k]) => k));
+  return `<div class="card" id="web-card"><div class="card-head"><h2>Recherche web</h2><button class="btn primary" id="save-web">Enregistrer</button></div>
+    <p class="help">Jarvis cherche sur internet sans compte ni clé d’API, puis lit les meilleures pages pour répondre en citant ses sources. Les moteurs sont essayés dans l’ordre ; un moteur qui demande une vérification anti-robot est mis en pause 15 min et le suivant prend le relais. Pour une recherche 100 % libre et fiable, installez <a href="https://docs.searxng.org/" target="_blank" rel="noopener">SearXNG</a> sur le serveur et indiquez son adresse.</p>
+    <div class="grid g3 form">
+      <label class="check"><input type="checkbox" id="web-on" ${w.enabled !== false ? 'checked' : ''}> Autoriser la recherche web</label>
+      <label class="field">Adresse SearXNG (optionnel)<input id="web-searx" value="${esc(w.searxng_url || '')}" placeholder="http://127.0.0.1:8888"><span class="help">Format JSON à activer dans settings.yml (search → formats : html, json).</span></label>
+      <label class="field">Région<select id="web-region">${[['fr-fr', 'Français (France)'], ['fr-be', 'Français (Belgique)'], ['fr-ca', 'Français (Canada)'], ['fr-ch', 'Français (Suisse)'], ['en-us', 'English (US)'], ['en-gb', 'English (UK)'], ['de-de', 'Deutsch'], ['es-es', 'Español'], ['it-it', 'Italiano']].map(([v, l]) => `<option value="${v}" ${(w.region || 'fr-fr') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="field">Filtre adulte<select id="web-safe">${[['off', 'Désactivé'], ['moderate', 'Modéré'], ['strict', 'Strict']].map(([v, l]) => `<option value="${v}" ${(w.safesearch || 'moderate') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="field">Pages lues par recherche<select id="web-read">${[0, 1, 2, 3, 4, 5].map((n) => `<option ${(w.read_pages ?? 3) === n ? 'selected' : ''}>${n}</option>`).join('')}</select><span class="help">0 = extraits seulement (plus rapide, moins précis).</span></label>
+    </div>
+    <h3 style="margin:18px 0 10px">Moteurs <span class="muted small">(ordre d’essai, ▲▼ pour changer)</span></h3>
+    <div id="web-engines">${order.map((k) => `<div class="row web-eng" data-k="${k}"><label class="check" style="flex:1"><input type="checkbox" ${on.has(k) ? 'checked' : ''}> ${esc(Object.fromEntries(WEB_ENGINES)[k] || k)}</label><button class="btn ghost small" data-up>▲</button><button class="btn ghost small" data-down>▼</button></div>`).join('')}</div>
+    <div class="row" style="margin-top:14px"><input id="web-q" placeholder="Tester une recherche, ex. météo Lorient demain" style="flex:1"><button class="btn" id="web-test">${icon('search')}Tester</button></div>
+    <div id="web-out" class="small" style="margin-top:10px"></div></div>`;
+}
+function bindWebCard(root) {
+  const box = $('#web-engines', root);
+  if (!box) return;
+  box.onclick = (e) => {
+    const row = e.target.closest('.web-eng');
+    if (!row) return;
+    if (e.target.closest('[data-up]') && row.previousElementSibling) box.insertBefore(row, row.previousElementSibling);
+    if (e.target.closest('[data-down]') && row.nextElementSibling) box.insertBefore(row.nextElementSibling, row);
+  };
+  const values = () => ({
+    enabled: $('#web-on').checked, searxng_url: $('#web-searx').value.trim().replace(/\/+$/, ''),
+    region: $('#web-region').value, safesearch: $('#web-safe').value, read_pages: +$('#web-read').value,
+    engines: $$('.web-eng', box).filter((r) => $('input', r).checked).map((r) => r.dataset.k),
+  });
+  $('#save-web').onclick = (e) => guard(e.currentTarget, async () => {
+    await api('/api/config', { method: 'PUT', json: { web: values() } });
+    toast('Enregistré', 'success');
+  });
+  const run = (e) => guard(e?.currentTarget || $('#web-test'), async () => {
+    const q = $('#web-q').value.trim();
+    if (!q) return;
+    $('#web-out').innerHTML = '<span class="muted">Recherche…</span>';
+    const r = await api('/api/web/test', { method: 'POST', json: { q, web: values() } });
+    $('#web-out').innerHTML = (r.results.length
+      ? `<p class="muted">${r.results.length} résultats via ${esc(r.engines.join(', '))} en ${r.ms} ms</p><ol style="margin:6px 0 0 18px">${r.results.map((x) => `<li style="margin-bottom:6px"><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a><br><span class="muted">${esc((x.snippet || '').slice(0, 220))}</span></li>`).join('')}</ol>`
+      : '<p>Aucun résultat.</p>') + (r.issues.length ? `<p class="muted">${r.issues.map(esc).join('<br>')}</p>` : '');
+  });
+  $('#web-test').onclick = run;
+  $('#web-q').onkeydown = (e) => { if (e.key === 'Enter') run(); };
+}
 
 // ---------------------------------------------------------------- démarrage
 api('/api/auth/me').then(boot).catch(() => showLogin());

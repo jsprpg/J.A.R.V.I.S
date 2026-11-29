@@ -18,13 +18,16 @@ TOOLS = [
         "name": "open_tab",
         "description": "Affiche quelque chose à l'utilisateur dans un nouvel onglet du logiciel Jarvis : un fichier "
                        "déjà reçu (file_id, voir files_list), une page web ou une vidéo en ligne (url), ou la "
-                       "première vidéo YouTube trouvée pour une recherche (youtube_search). À utiliser pour "
+                       "première vidéo YouTube trouvée pour une recherche (youtube_search), ou une page de résultats de "
+                       "recherche internet (web_search). À utiliser pour "
                        "« ouvre », « affiche », « montre-moi », « mets-moi la vidéo… », « lance… ». Ouvrir un onglet "
                        "ne lit pas le contenu : pour le résumer ou répondre dessus, utilise read_url ou file_read.",
         "parameters": {"type": "object", "properties": {
             "file_id": {"type": "string", "description": "Identifiant d'un fichier reçu (files_list)"},
             "url": {"type": "string", "description": "Adresse exacte http(s) d'une page, d'un document ou d'une vidéo"},
             "youtube_search": {"type": "string", "description": "Recherche YouTube (ouvre le premier résultat)"},
+            "web_search": {"type": "string", "description": "Recherche internet : affiche la page de résultats du "
+                                                            "moteur libre, pour que l'utilisateur navigue lui-même"},
             "start": {"type": "string", "description": "Moment où démarrer une vidéo ou un audio, ex. « 1:25 »"},
             "page": {"type": "integer", "description": "Page d'un PDF à afficher"},
         }, "required": []}}},
@@ -122,6 +125,13 @@ async def call_tool(name: str, args: dict[str, Any], ctx: dict) -> str:
             lines += [f"- « {r['title']} » ({r['channel']}, {_dur(r['duration'])}) {r['url']}" for r in results[1:]]
         return "\n".join(lines)
 
+    web = str(args.get("web_search") or "").strip()
+    if web and not args.get("url"):
+        from . import websearch
+        actions.append({"type": "open", "url": websearch.results_page_url(web[:300]), "title": f"Recherche : {web[:60]}"})
+        return (f"La page de résultats pour « {web} » est affichée dans le logiciel. Pour répondre toi-même à la "
+                "question, utilise web_search.")
+
     url = str(args.get("url") or "").strip()
     if url:
         if not re.match(r"^https?://", url, re.I):
@@ -135,4 +145,4 @@ async def call_tool(name: str, args: dict[str, Any], ctx: dict) -> str:
         actions.append({"type": "open", "url": url, **extra})
         return f"{url} est affiché dans un onglet du logiciel."
 
-    return "Précise ce qu'il faut afficher : file_id, url ou youtube_search."
+    return "Précise ce qu'il faut afficher : file_id, url, youtube_search ou web_search."

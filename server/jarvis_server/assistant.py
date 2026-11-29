@@ -8,7 +8,7 @@ import time
 from datetime import date, datetime
 from typing import Any
 
-from . import display, files as fileslib, llm
+from . import display, files as fileslib, llm, websearch
 from .config import DATA_DIR, config
 from .db import db
 from .integrations import manager
@@ -75,6 +75,8 @@ async def _builtin(name: str, args: dict[str, Any], conversation_id: str | None 
         return await display.call_tool(name, args, ctx if ctx is not None else {})
     if name in fileslib.TOOL_NAMES:
         return await fileslib.call_tool(name, args, conversation_id)
+    if name in websearch.TOOL_NAMES:
+        return await websearch.call_tool(name, args)
     if name == "get_datetime":
         now = datetime.now()
         return f"{JOURS[now.weekday()]} {now.strftime('%d/%m/%Y %H:%M')}"
@@ -116,6 +118,12 @@ async def _builtin(name: str, args: dict[str, Any], conversation_id: str | None 
     return None
 
 
+# Recherche web : demandée explicitement, ou information forcément récente (actualité, météo, cours, horaires…)
+WEB_RE = (r"\b((re)?cherch\w*|trouve\w*|regarde\w*|v[ée]rifi\w*)\b.{0,40}\b(internet|le web|google|le net|en ligne|"
+          r"bing|duckduckgo)\b|\b(sur internet|sur le web|sur google|recherche web|actualit[ée]s?|"
+          r"derni[eè]res? (nouvelles|infos?|news)|m[ée]t[ée]o|pr[ée]visions? m[ée]t[ée]o|cours (du|de l'|de la) ?(bitcoin|euro|dollar|p[ée]trole|bourse|action|or)\b|"
+          r"r[ée]sultats? (du|des|de la) (match|[ée]lection|course)|qui a gagn[ée]|score du|horaires? (du|des|de la)|"
+          r"programme t[ée]l[ée])")
 # Aiguillage : mots-clés de la demande → familles d'outils à utiliser obligatoirement (évite les chiffres inventés)
 ROUTES = [
     (r"\b(e-?mails?|mails?|courriels?|messagerie|bo[iî]te (mail|de r[ée]ception)|gmail|outlook|hotmail|inbox|"
@@ -132,6 +140,7 @@ ROUTES = [
      ("homeassistant_",), "la domotique : homeassistant_*"),
     (r"\b(tokens?|consommation|consomm[ée]s?)\b", ("token_usage",), "la consommation : token_usage"),
     (r"\b(t[âa]che|analyse en cours|o[uù] en est)\b", ("task_status",), "les tâches de fond : task_status"),
+    (WEB_RE, ("web_search",), "une recherche sur internet : web_search (puis read_url pour lire une page en entier)"),
     (r"https?://|\bwww\.[a-z0-9-]+\.[a-z]{2,}|\b(youtu\.be|youtube\.com)/", ("read_url",),
      "un lien : appelle read_url avec l'adresse exacte pour le lire (page, document ou vidéo)"),
     (r"\b(fichiers?|documents?|pdf|pi[eè]ces? jointes?|vid[ée]os?|transcription|tableur|excel|"
@@ -140,6 +149,7 @@ ROUTES = [
      "file_read pour lire un fichier"),
 ]
 FILE_ROUTE = ("files_list", "file_search", "file_read")
+WEB_ROUTE = ("web_search",)
 URL_ROUTE = ("read_url",)
 # Afficher dans le logiciel PC (onglets) : prioritaire sur la lecture d'un lien, sauf si on demande aussi de le lire
 DISPLAY_RE = (r"\b(ouvre|ouvrir|affiche|afficher|montre|montrer|mets[- ]moi|lance|lancer|regarder|visionner|"
@@ -171,13 +181,15 @@ def routing_hint(text: str, tool_names: list[str], has_files: bool = False) -> s
                      "modifier, blender_render pour montrer le résultat, blender_export / blender_file")
     if show:
         hints.append("l'affichage dans le logiciel : open_tab pour ouvrir un onglet (file_id d'un fichier reçu, url "
-                     "d'une page ou d'une vidéo, ou youtube_search), close_tabs pour fermer")
+                     "d'une page ou d'une vidéo, youtube_search, ou web_search pour afficher une page de résultats), close_tabs pour fermer")
     for pattern, prefixes, label in ROUTES:
         if has_files and prefixes == FILE_ROUTE:
             continue                    # le contenu des fichiers de la conversation est déjà fourni
         if show and prefixes == URL_ROUTE and not re.search(READ_RE, low):
             continue                    # « ouvre ce lien » : on l'affiche, inutile de le lire en entier
         if re.search(pattern, low) and any(n.startswith(prefixes) for n in tool_names):
+            if prefixes == WEB_ROUTE and re.search(r"https?://|\bwww\.", low):
+                continue                # un lien précis est donné : read_url suffit
             hints.append(label)
     if not hints:
         return None
@@ -228,6 +240,11 @@ class Assistant:
                          "présentations, texte, code, images, audio, vidéos) ainsi que les liens (pages web, "
                          "vidéos YouTube…) : outils read_url, files_list, file_search, file_read. Ne dis jamais "
                          "que tu ne peux pas lire un fichier ou une vidéo sans avoir essayé ces outils.")
+            if websearch.enabled():
+                parts.append("Tu as accès à internet avec web_search (recherche libre) : pour toute information "
+                             "récente ou que tu ne connais pas avec certitude (actualité, météo, prix, horaires, "
+                             "résultats, personnes, produits), cherche au lieu de supposer, puis réponds à partir des "
+                             "pages trouvées en citant le site. Ne dis jamais que tu n'as pas accès à internet.")
             if display.available(source):
                 parts.append("L'utilisateur te parle depuis le logiciel Jarvis sur son PC : tu peux lui AFFICHER des "
                              "documents, images, vidéos, pages web et vidéos YouTube dans des onglets (outil "
@@ -249,7 +266,7 @@ class Assistant:
 
     def tools(self, source: str | None = None, client_tools: list[dict] | None = None) -> list[dict]:
         extra = display.TOOLS if display.available(source) else []
-        server = BUILTIN_TOOLS + fileslib.tool_schemas() + extra + manager.tool_schemas()
+        server = BUILTIN_TOOLS + fileslib.tool_schemas() + websearch.tool_schemas() + extra + manager.tool_schemas()
         if client_tools and display.available(source):
             from . import clientlink
             server = server + clientlink.clean_schemas(client_tools, {t["function"]["name"] for t in server})
@@ -367,7 +384,12 @@ class Assistant:
                         out = await manager.call_tool(name, dict(args))
                 except Exception as e:
                     out = f"Erreur : {e}"
-                messages.append({"role": "tool", "content": str(out)[:6000], "tool_name": name})
+                limit = 6000
+                if name in websearch.TOOL_NAMES:      # plusieurs pages lues : résultat plus long, contexte élargi
+                    limit = 11000
+                    base_opts["num_ctx"] = max(int(base_opts.get("num_ctx") or
+                                                   config.data.get("options", {}).get("num_ctx", 8192)), 16384)
+                messages.append({"role": "tool", "content": str(out)[:limit], "tool_name": name})
                 if shots and sees and looks < 3:
                     # auto-vérification : le modèle regarde son rendu et corrige ce qui ne correspond pas
                     looks += 1
