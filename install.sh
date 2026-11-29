@@ -209,20 +209,20 @@ choose_options() {
     while true; do
       local names sizes ram desc rec
       if [[ "$profile" == "cpu" ]]; then
-        names=(granite4:micro-h qwen3:4b granite4:tiny-h ministral-3:8b gpt-oss:20b qwen3:30b qwen3-next:80b gpt-oss:120b)
-        sizes=(1.9 2.5 4.2 6.0 13.8 18.6 50.4 65.4)
-        ram=(4 6 8 10 20 28 64 96)
-        desc=("très rapide, petites machines" "très bon en français pour sa taille" "MoE 1 Md actif sur 7 : très rapide" "Mistral, français natif (dense, plus lent)" "MoE 3,6 Md actifs sur 21 : raisonnement + outils" "MoE 3 Md actifs sur 30 : meilleur compromis" "MoE 3 Md actifs sur 80 : grande qualité" "MoE 5,1 Md actifs sur 117 : le plus intelligent")
+        names=(granite4:micro-h qwen3:4b granite4:tiny-h ministral-3:8b gpt-oss:20b gemma4:26b qwen3:30b qwen3-next:80b gpt-oss:120b)
+        sizes=(1.9 2.5 4.2 6.0 13.8 18.7 18.6 50.4 65.4)
+        ram=(4 6 8 10 20 28 28 64 96)
+        desc=("très rapide, petites machines" "très bon en français pour sa taille" "MoE 1 Md actif sur 7 : très rapide" "Mistral, français natif (dense, plus lent)" "MoE 3,6 Md actifs sur 21 : raisonnement + outils" "Gemma 4 MoE ~4 Md actifs : voit les images" "MoE 3 Md actifs sur 30 : le plus rapide (texte)" "MoE 3 Md actifs sur 80 : grande qualité" "MoE 5,1 Md actifs sur 117 : le plus intelligent")
         rec=0
         (( RAM_GB >= 6 )) && rec=1; (( RAM_GB >= 8 )) && rec=2; (( RAM_GB >= 20 )) && rec=4
-        (( RAM_GB >= 28 )) && rec=5; (( RAM_GB >= 64 )) && rec=6; (( RAM_GB >= 96 )) && rec=7
+        (( RAM_GB >= 28 )) && rec=5; (( RAM_GB >= 64 )) && rec=7; (( RAM_GB >= 96 )) && rec=8
         echo
         echo "  Modèle d'IA optimisé CPU (pas de carte graphique détectée) — RAM : ${RAM_GB} Go"
       else
-        names=(llama3.2:3b qwen2.5:7b llama3.1:8b mistral-nemo:12b qwen2.5:14b mistral-small:24b qwen2.5:32b llama3.3:70b)
-        sizes=(2.0 4.7 4.9 7.1 9.0 14 20 43)
-        ram=(4 8 8 12 16 24 32 64)
-        desc=("très léger, petites machines / Raspberry Pi" "excellent en français + outils (recommandé)" "polyvalent, rapide" "Mistral, français natif" "plus intelligent" "très bonne qualité, GPU conseillé" "haut de gamme, GPU 24 Go" "qualité maximale")
+        names=(llama3.2:3b qwen2.5:7b llama3.1:8b mistral-nemo:12b qwen2.5:14b mistral-small:24b gemma4:26b qwen2.5:32b llama3.3:70b)
+        sizes=(2.0 4.7 4.9 7.1 9.0 14 18.7 20 43)
+        ram=(4 8 8 12 16 24 24 32 64)
+        desc=("très léger, petites machines / Raspberry Pi" "excellent en français + outils (recommandé)" "polyvalent, rapide" "Mistral, français natif" "plus intelligent" "très bonne qualité, GPU conseillé" "Gemma 4 26B A4B : voit les images, GPU 24 Go" "haut de gamme, GPU 24 Go" "qualité maximale")
         rec=1
         (( RAM_GB < 7 )) && rec=0
         (( RAM_GB >= 20 )) && rec=4
@@ -235,16 +235,16 @@ choose_options() {
         local warnram=""; (( ${ram[$i]} > RAM_GB + 2 )) && warnram=" ${CY}(RAM insuffisante ?)${C0}"
         printf "   %s%d) %-18s %5s Go  %s%s\n" "$mark" $((i + 1)) "${names[$i]}" "${sizes[$i]}" "${desc[$i]}" "$warnram"
       done
-      echo "     9) Autre modèle (saisir le nom Ollama)"
+      echo "     a) Autre modèle (saisir le nom Ollama)"
       if [[ "$profile" == "cpu" ]]; then echo "     0) Voir les modèles pour carte graphique"
       else echo "     0) Voir les modèles optimisés CPU (serveur sans carte graphique)"; fi
       ask "Votre choix" "$((rec + 1))"
       if [[ "$REPLY" == "0" ]]; then
         [[ "$profile" == "cpu" ]] && profile="gpu" || profile="cpu"
         continue
-      elif [[ "$REPLY" == "9" ]]; then
-        ask "Nom du modèle (ex. gemma3:12b)" "${names[$rec]}"; MODEL="$REPLY"
-      elif [[ "$REPLY" =~ ^[1-8]$ ]]; then
+      elif [[ "$REPLY" =~ ^[aA]$ ]]; then
+        ask "Nom du modèle (ex. gemma4:26b)" "${names[$rec]}"; MODEL="$REPLY"
+      elif [[ "$REPLY" =~ ^[1-9]$ ]] && (( REPLY <= ${#names[@]} )); then
         MODEL="${names[$((REPLY - 1))]}"
       else
         MODEL="$REPLY"

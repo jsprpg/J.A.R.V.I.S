@@ -22,6 +22,8 @@ MODEL_CATALOG = [
      "desc": "Plus intelligent, demande 16 Go de RAM ou un GPU 12 Go."},
     {"name": "mistral-small:24b", "size_gb": 14, "ram_gb": 24, "tools": True,
      "desc": "Très bonne qualité, GPU 16-24 Go conseillé."},
+    {"name": "gemma4:26b", "size_gb": 18.7, "ram_gb": 24, "tools": True, "vision": True,
+     "desc": "Gemma 4 26B A4B (MoE, ~4 Md actifs) : voit les images, outils, très bon en français. GPU 24 Go."},
     {"name": "qwen2.5:32b", "size_gb": 20, "ram_gb": 32, "tools": True,
      "desc": "Haut de gamme, GPU 24 Go conseillé."},
     {"name": "llama3.3:70b", "size_gb": 43, "ram_gb": 64, "tools": True,
@@ -47,9 +49,13 @@ CPU_CATALOG = [
     {"name": "gpt-oss:20b", "size_gb": 13.8, "ram_gb": 20, "tools": True, "cpu": True, "speed": "rapide",
      "active": "3,6 Md sur 21", "think_cpu": "low",
      "desc": "OpenAI open-weight, MoE : excellent raisonnement et outils, rapide sur CPU avec 24 Go de RAM."},
+    {"name": "gemma4:26b", "size_gb": 18.7, "ram_gb": 28, "tools": True, "vision": True, "cpu": True,
+     "speed": "rapide", "active": "~4 Md sur 25", "think_cpu": False,
+     "desc": "Gemma 4 26B A4B (MoE) : voit les images et les vidéos sans second modèle, outils, excellent "
+             "français. Le plus complet pour Jarvis avec 32 Go de RAM."},
     {"name": "qwen3:30b", "size_gb": 18.6, "ram_gb": 28, "tools": True, "cpu": True, "speed": "rapide",
      "active": "3 Md sur 30", "think_cpu": False,
-     "desc": "MoE : qualité d'un 30B à la vitesse d'un 3B. Le meilleur compromis avec 32 Go de RAM."},
+     "desc": "MoE : qualité d'un 30B à la vitesse d'un 3B, le plus rapide de sa taille (texte seulement)."},
     {"name": "qwen3-next:80b", "size_gb": 50.4, "ram_gb": 64, "tools": True, "cpu": True, "speed": "rapide",
      "active": "3 Md sur 80", "think_cpu": False,
      "desc": "MoE très large : grande qualité, toujours 3 Md actifs. Serveur 64 Go de RAM."},
@@ -67,7 +73,8 @@ def cpu_entry(name: str) -> dict | None:
 def recommend_cpu(ram_gb: float) -> str:
     """Meilleur modèle CPU pour la RAM disponible (on garde de la marge pour le système et le contexte)."""
     best = CPU_CATALOG[0]["name"]
-    order = ["granite4:micro-h", "qwen3:4b", "granite4:tiny-h", "gpt-oss:20b", "qwen3:30b", "qwen3-next:80b",
+    # gemma4:26b plutôt que qwen3:30b : il voit les images (fichiers, vidéos, rendus 3D) sans second modèle en RAM
+    order = ["granite4:micro-h", "qwen3:4b", "granite4:tiny-h", "gpt-oss:20b", "gemma4:26b", "qwen3-next:80b",
              "gpt-oss:120b"]
     for name in order:
         if ram_gb >= cpu_entry(name)["ram_gb"]:

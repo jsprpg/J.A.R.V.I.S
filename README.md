@@ -86,11 +86,19 @@ Quand aucune carte graphique utilisable n'est détectée (NVIDIA ou Radeon dédi
 | `granite4:tiny-h` | 4,2 Go | 8 Go | 1 Md sur 7 (MoE) | très rapide |
 | `ministral-3:8b` | 6,0 Go | 10 Go | 8 Md | correct, français natif |
 | `gpt-oss:20b` | 13,8 Go | 20 Go | 3,6 Md sur 21 (MoE) | rapide, excellent raisonnement |
-| `qwen3:30b` ★ 32 Go | 18,6 Go | 28 Go | 3 Md sur 30 (MoE) | rapide : **meilleur compromis** |
+| `gemma4:26b` ★ 32 Go | 18,7 Go | 28 Go | ~4 Md sur 25 (MoE) | rapide, **voit les images** : le plus complet pour Jarvis |
+| `qwen3:30b` | 18,6 Go | 28 Go | 3 Md sur 30 (MoE) | le plus rapide de sa taille, texte seulement |
 | `qwen3-next:80b` | 50,4 Go | 64 Go | 3 Md sur 80 (MoE) | rapide, grande qualité |
 | `gpt-oss:120b` | 65,4 Go | 96 Go | 5,1 Md sur 117 (MoE) | correct, le plus intelligent |
 
 Tous ces modèles savent appeler les outils de Jarvis (e-mails, fichiers, onglets, Blender…).
+
+Gemma 4 26B A4B est conseillé à partir de 32 Go car il **voit** :
+- il lit les images et les images clés des vidéos ;
+- il vérifie les rendus Blender ;
+- avec un modèle texte seul comme qwen3:30b, il faudrait charger en plus un modèle de vision, donc davantage de RAM.
+
+Il figure aussi dans la liste GPU, pour une carte de 24 Go.
 
 - **Réglages automatiques** : sur un serveur sans GPU, choisir l'un de ces modèles coupe la *réflexion* (ou la met au minimum pour gpt-oss, qui ne peut pas la couper). Sur CPU, cette réflexion multiplie le temps de réponse. Le modèle est aussi gardé en mémoire 1 h, pour ne pas recharger des dizaines de Go depuis le disque à chaque question. Les deux se changent dans *Modèles IA > Réglages de génération*.
 - **Forcer une liste** : `install.sh --cpu` ou `--gpu`, ou `JARVIS_PROFILE=cpu` sous Windows.

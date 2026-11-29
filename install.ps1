@@ -134,6 +134,7 @@ function Install-Jarvis {
                 @("llama3.2:3b", 2.0, 4, "tres leger"), @("qwen2.5:7b", 4.7, 8, "excellent en francais + outils"),
                 @("llama3.1:8b", 4.9, 8, "polyvalent"), @("mistral-nemo:12b", 7.1, 12, "Mistral, francais natif"),
                 @("qwen2.5:14b", 9.0, 16, "plus intelligent"), @("mistral-small:24b", 14, 24, "tres bonne qualite, GPU"),
+                @("gemma4:26b", 18.7, 24, "Gemma 4 26B A4B : voit les images, GPU 24 Go"),
                 @("qwen2.5:32b", 20, 32, "haut de gamme"), @("llama3.3:70b", 43, 64, "qualite maximale"))
             $rec = 1; if ($ramGB -lt 7) { $rec = 0 }; if ($ramGB -ge 20) { $rec = 4 }; if ($ramGB -ge 40) { $rec = 6 }
             $title = "Modele d'IA (RAM detectee : $ramGB Go)"
@@ -142,10 +143,11 @@ function Install-Jarvis {
             $catalog = @(
                 @("granite4:micro-h", 1.9, 4, "tres rapide, petites machines"), @("qwen3:4b", 2.5, 6, "tres bon en francais pour sa taille"),
                 @("granite4:tiny-h", 4.2, 8, "MoE 1 Md actif sur 7 : tres rapide"), @("ministral-3:8b", 6.0, 10, "Mistral, francais natif (plus lent)"),
-                @("gpt-oss:20b", 13.8, 20, "MoE 3,6 Md actifs sur 21 : raisonnement"), @("qwen3:30b", 18.6, 28, "MoE 3 Md actifs sur 30 : meilleur compromis"),
+                @("gpt-oss:20b", 13.8, 20, "MoE 3,6 Md actifs sur 21 : raisonnement"), @("gemma4:26b", 18.7, 28, "Gemma 4 MoE ~4 Md actifs : voit les images"),
+                @("qwen3:30b", 18.6, 28, "MoE 3 Md actifs sur 30 : le plus rapide (texte)"),
                 @("qwen3-next:80b", 50.4, 64, "MoE 3 Md actifs sur 80 : grande qualite"), @("gpt-oss:120b", 65.4, 96, "MoE 5,1 Md actifs sur 117"))
             $rec = 0
-            foreach ($pair in @(@(6, 1), @(8, 2), @(20, 4), @(28, 5), @(64, 6), @(96, 7))) { if ($ramGB -ge $pair[0]) { $rec = $pair[1] } }
+            foreach ($pair in @(@(6, 1), @(8, 2), @(20, 4), @(28, 5), @(64, 7), @(96, 8))) { if ($ramGB -ge $pair[0]) { $rec = $pair[1] } }
             $title = "Modele d'IA optimise CPU (pas de carte graphique utilisable) - RAM : $ramGB Go"
         }
         $installed = @()
@@ -158,10 +160,11 @@ function Install-Jarvis {
             $inst = if ($installed -contains $c[0]) { " (deja installe)" } else { "" }
             Write-Host ("   {0}{1}) {2,-18} {3,5} Go  {4}{5}" -f $star, ($i + 1), $c[0], $c[1], $c[3], $inst)
         }
-        if ($installed.Count) { Write-Host "     9) Un modele deja installe : $($installed -join ', ')" }
+        if ($installed.Count) { Write-Host "     i) Un modele deja installe : $($installed -join ', ')" }
+        Write-Host "     Ou tapez directement un nom de modele Ollama (ex. gemma4:26b)"
         $choice = Ask "Numero ou nom du modele" ($rec + 1)
-        if ($choice -match '^[1-8]$') { $model = $catalog[[int]$choice - 1][0] }
-        elseif ($choice -eq "9" -and $installed.Count) { $model = Ask "Nom du modele installe" $installed[0] }
+        if ($choice -match '^[1-9]$' -and [int]$choice -le $catalog.Count) { $model = $catalog[[int]$choice - 1][0] }
+        elseif ($choice -eq "i" -and $installed.Count) { $model = Ask "Nom du modele installe" $installed[0] }
         else { $model = $choice }
     }
 
