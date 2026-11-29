@@ -70,6 +70,19 @@ window.jarvis = {
       bar.appendChild(chip);
     }
   },
+  showUpdate(info) {
+    const l = info.latest || {};
+    $('#update-text').textContent = `Nouvelle version du logiciel : ${l.version || ''} (${String(l.commit || '').slice(0, 7)})`;
+    $('#update-go').disabled = false;
+    $('#update-bar').classList.remove('hidden');
+  },
+  updateProgress(p, msg) {
+    const bar = $('#update-bar');
+    bar.classList.remove('hidden');
+    if (p < 0) { $('#update-text').textContent = msg; $('#update-go').disabled = false; return; }
+    $('#update-go').disabled = true;
+    $('#update-text').textContent = msg || `Téléchargement de la mise à jour… ${Math.round(p * 100)} %`;
+  },
   showError(text) {
     const t = $('#toast');
     t.textContent = text;
@@ -124,6 +137,18 @@ document.addEventListener('dragover', (e) => {
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('dropping', 'drop-viewer'); });
 document.addEventListener('drop', () => document.body.classList.remove('dropping', 'drop-viewer'));
 $('#btn-panel').onclick = () => api() && api().open_panel();
+$('#update-go').onclick = () => { $('#update-go').disabled = true; jarvis.updateProgress(0, 'Téléchargement de la mise à jour…'); api().install_update(); };
+$('#update-close').onclick = () => $('#update-bar').classList.add('hidden');
+$('#update-check').onclick = async () => {
+  $('#update-result').textContent = '…';
+  const r = await api().check_update();
+  const cur = r.current || {};
+  const here = `version ${cur.version || '?'}${cur.commit ? ' (' + cur.commit.slice(0, 7) + ')' : ''}`;
+  if (r.error) $('#update-result').textContent = `${here} — ${r.error}`;
+  else if (r.available) { $('#update-result').textContent = `${here} — nouvelle version disponible`; jarvis.showUpdate(r); }
+  else if (!r.frozen) $('#update-result').textContent = `${here} — mode développement (git pull)`;
+  else $('#update-result').textContent = `${here} — à jour`;
+};
 
 // ---------- réglages
 const form = $('#settings-form');

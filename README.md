@@ -28,11 +28,11 @@ aucune donnée n'est envoyée à un service d'IA externe.
 ### Linux (Debian, Ubuntu, Fedora, Arch, Raspberry Pi OS)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/VOTRE-COMPTE/jarvis/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/jsprpg/J.A.R.V.I.S/main/install.sh | sudo bash
 ```
 
-> Remplacez `VOTRE-COMPTE/jarvis` par l'emplacement de votre dépôt (variable `REPO_URL` en haut de `install.sh`).
-> Depuis un clone : `sudo ./install.sh`.
+> Depuis un clone : `sudo ./install.sh`. Pour installer depuis un autre dépôt (une copie du projet) :
+> `JARVIS_REPO=https://github.com/compte/depot.git` devant la commande.
 
 L'installeur :
 
@@ -57,7 +57,7 @@ Options : `--model`, `--port`, `--password`, `--panel on|off`, `--voice on|off`,
 ### Windows (serveur sur un PC Windows)
 
 ```powershell
-irm https://raw.githubusercontent.com/VOTRE-COMPTE/jarvis/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/jsprpg/J.A.R.V.I.S/main/install.ps1 | iex
 ```
 
 Le menu est le même. Python et Ollama sont installés via `winget` s'ils manquent, et Jarvis démarre
@@ -72,6 +72,59 @@ jarvis passwd                   # changer le mot de passe du panel
 jarvis model qwen2.5:14b        # télécharger et activer un autre modèle
 jarvis update | uninstall
 ```
+
+### Mettre Jarvis sur un serveur, pas à pas
+
+1. **Choisir la machine.** Un PC ou un mini-PC allumé en permanence, un serveur maison, ou un VPS. Linux (Ubuntu / Debian) est recommandé. Le modèle tourne sur cette machine :
+   - 16 Go de RAM pour un modèle 7-8B ;
+   - 8 Go de mémoire graphique pour gemma4:12b sur GPU.
+
+   Sans carte graphique, prenez un petit modèle, ou faites pointer Jarvis vers l'Ollama d'un autre PC avec `--ollama-url`.
+2. **Installer**, en SSH sur le serveur :
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/jsprpg/J.A.R.V.I.S/main/install.sh | sudo bash
+   ```
+   Répondez au menu (modèle, port, mot de passe). À la fin, l'installeur affiche l'adresse du panel et un **jeton** pour le PC.
+3. **Ouvrir le panel** : `http://IP-DU-SERVEUR:8765`. Allez dans *Client PC* pour télécharger `Jarvis.exe` et créer d'autres jetons.
+4. **Brancher le PC** : lancez `Jarvis.exe`, puis dans ⚙ indiquez l'adresse `http://IP-DU-SERVEUR:8765` et le jeton.
+5. **Accès depuis l'extérieur** (facultatif). Le plus simple et le plus sûr est un VPN privé comme [Tailscale](https://tailscale.com) : installez-le sur le serveur et sur le PC, puis utilisez l'adresse Tailscale du serveur. Pour une adresse publique, utilisez du HTTPS obligatoirement, avec Caddy ou Nginx + Let's Encrypt, ou un Cloudflare Tunnel. Renseignez-la ensuite dans *Paramètres > Adresse publique*. N'ouvrez jamais le port 8765 en HTTP sur Internet.
+6. **Sécuriser** : choisissez un mot de passe du panel solide (`jarvis passwd`), et un jeton par PC, révocable dans *Client PC*.
+
+Vos données (réglages, comptes connectés, conversations, fichiers) sont dans `/var/lib/jarvis` : sauvegardez ce dossier. Le code, lui, est dans `/opt/jarvis` et se remplace à chaque mise à jour.
+
+### Mises à jour en un clic
+
+Le panel a une page **Mises à jour** :
+- elle compare la version installée au dernier commit de la branche `main` du dépôt GitHub et liste les nouveautés ;
+- un badge apparaît dans le menu dès qu'une version est disponible ;
+- le bouton **Mettre à jour maintenant** télécharge le nouveau code, installe les dépendances et redémarre Jarvis, en une minute environ, en affichant la progression. Vos données sont conservées.
+
+| Installation | Fonctionnement du bouton |
+|---|---|
+| Linux avec systemd (cas normal) | Jarvis, qui tourne sans droits, dépose une demande. Le service root `jarvis-update` fait `git pull`, met à jour les dépendances et redémarre Jarvis. Jarvis ne peut donc jamais devenir root. |
+| Linux sans systemd (conteneur, WSL) | La boucle de lancement fait la mise à jour puis relance Jarvis. |
+| Windows | Jarvis télécharge la nouvelle version (git ou archive GitHub), puis se relance. |
+
+- **Garde-fous** : la mise à jour suit uniquement l'historique (*fast-forward*). Elle s'arrête sans rien toucher si des fichiers ont été modifiés sur le serveur. Seule une session du panel peut la lancer, pas un jeton d'API.
+- **En ligne de commande** : `sudo jarvis update`.
+- **Logiciel PC** : quand le serveur a une version plus récente de `Jarvis.exe`, le logiciel affiche **« Nouvelle version du logiciel » → Mettre à jour**. Il télécharge l'exe depuis le serveur, vérifie son empreinte SHA-256, prend sa place et se relance. On peut aussi vérifier dans ⚙ > *Mise à jour du logiciel*.
+
+### Publier une nouvelle version (sur le PC de développement)
+
+1. **Le serveur et ses fonctionnalités** :
+   ```powershell
+   git add -A
+   git commit -m "Ce qui a changé"
+   git push
+   ```
+   Chaque serveur voit la nouveauté dans *Mises à jour* (vérification au plus toutes les 30 min, ou bouton *Rechercher*).
+2. **Le logiciel PC**, quand il a changé :
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File client\publish.ps1
+   ```
+   Le script vérifie que tout est poussé, compile `Jarvis.exe` (en y gravant version, commit et empreinte), puis crée une *release* GitHub. Le bouton *Mettre à jour* des serveurs récupère cet exe, et chaque PC propose ensuite sa mise à jour. Prérequis, une seule fois : `winget install GitHub.cli` puis `gh auth login`.
+
+Pensez à augmenter `__version__` (dans `server/jarvis_server/__init__.py` et `client/jarvis_client/__init__.py`) pour les versions importantes.
 
 ---
 
@@ -401,7 +454,7 @@ Documentation interactive : `http://serveur:8765/api/docs`. Authentification : c
 # Serveur
 cd server
 python -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-voice.txt
-JARVIS_DATA=./data .venv/bin/python -m jarvis_server setup --password test1234 --model qwen2.5:7b --create-token dev
+JARVIS_DATA=./data .venv/bin/python -m jarvis_server setup --password MotDePasseDeTest --model qwen2.5:7b --create-token dev
 JARVIS_DATA=./data .venv/bin/python -m jarvis_server run --port 8765
 
 # Client

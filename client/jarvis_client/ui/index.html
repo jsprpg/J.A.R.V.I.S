@@ -17,6 +17,12 @@
     </div>
   </header>
 
+  <div class="update-bar hidden" id="update-bar">
+    <span id="update-text">Nouvelle version du logiciel disponible</span>
+    <button type="button" class="btn small" id="update-go">Mettre à jour</button>
+    <button type="button" class="icon-btn" id="update-close" title="Plus tard">✕</button>
+  </div>
+
   <section class="stage">
     <canvas id="orb" title="Cliquer pour parler / interrompre"></canvas>
     <div class="state" id="state">initialisation</div>
@@ -80,6 +86,9 @@
         <h3>Fenêtre</h3>
         <label class="check"><input type="checkbox" name="always_on_top"> Toujours au premier plan</label>
         <label class="check"><input type="checkbox" name="start_minimized"> Démarrer réduit</label>
+
+        <h3>Mise à jour du logiciel</h3>
+        <div class="row"><button type="button" class="btn" id="update-check">Rechercher une mise à jour</button><span id="update-result" class="small"></span></div>
 
         <button class="btn primary" type="submit">Enregistrer</button>
         <p class="small muted" id="version"></p>

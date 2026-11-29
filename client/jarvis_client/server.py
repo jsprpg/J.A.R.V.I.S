@@ -83,6 +83,28 @@ class JarvisServer:
         except httpx.HTTPError as e:
             raise ServerError(f"Téléchargement impossible : {e}") from e
 
+    def client_latest(self) -> dict:
+        """Logiciel PC proposé par le serveur (version, commit, empreinte) : sert à la mise à jour en un clic."""
+        return self._req("GET", "/api/client/latest").json()
+
+    def download_client(self, dest: Path, progress=None, size: int = 0) -> None:
+        try:
+            with self.client.stream("GET", f"{self.url}/download/client",
+                                    timeout=httpx.Timeout(None, connect=8)) as r:
+                if r.status_code >= 400:
+                    r.read()
+                    self._check(r)
+                total = int(r.headers.get("content-length") or size or 0)
+                done = 0
+                with open(dest, "wb") as f:
+                    for chunk in r.iter_bytes(1 << 20):
+                        f.write(chunk)
+                        done += len(chunk)
+                        if progress and total:
+                            progress(done / total)
+        except httpx.HTTPError as e:
+            raise ServerError(f"Téléchargement impossible : {e}") from e
+
     def tts(self, text: str) -> bytes:
         return self._req("POST", "/api/tts", json={"text": text}).content
 

@@ -73,6 +73,11 @@ DEFAULTS: dict[str, Any] = {
         "accounts": [],           # vide = toutes les boîtes connectées
         "last_sent": "",
     },
+    "updates": {
+        "repo": "https://github.com/jsprpg/J.A.R.V.I.S",   # source si l'installation n'est pas un dépôt git
+        "branch": "main",
+        "auto_check": True,               # vérifie (au plus toutes les 30 min) à l'ouverture du panel
+    },
     "files": {
         "vision_model": "",           # vide = modèle de conversation s'il voit les images, sinon le plus léger
         "embed_model": "nomic-embed-text",

@@ -182,3 +182,8 @@ body.drop-viewer { box-shadow: none; }
 .model-bar .btn.on { border-color: var(--accent); color: var(--accent); }
 .model-info { position: absolute; left: 12px; right: 12px; bottom: 10px; font-size: 11.5px; color: var(--muted); text-shadow: 0 1px 2px #000; pointer-events: none; }
 .model-info.err { color: #fca5a5; }
+
+/* ---------- mise à jour du logiciel */
+.update-bar { display: flex; align-items: center; gap: 8px; margin: 0 14px 6px; padding: 7px 8px 7px 12px; border-radius: 10px; background: rgba(34, 211, 238, 0.1); border: 1px solid rgba(34, 211, 238, 0.4); font-size: 12.5px; }
+.update-bar span { flex: 1; min-width: 0; }
+.update-bar .btn.small { padding: 5px 10px; font-size: 12px; }

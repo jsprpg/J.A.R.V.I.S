@@ -37,6 +37,7 @@ const ICONS = {
   speaker: '<path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>',
+  update: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
   clip: '<path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
@@ -63,6 +64,7 @@ const NAV = [
   ['clients', 'Client PC', 'pc'],
   ['journal', 'Journal', 'log'],
   ['settings', 'Paramètres', 'settings'],
+  ['updates', 'Mises à jour', 'update'],
 ];
 
 const SOURCE_LABELS = {
@@ -186,6 +188,11 @@ async function boot() {
   if (!orbs.side) orbs.side = new JarvisOrb($('#side-orb'), { particles: 20 });
   await refreshStatus().catch(() => {});
   route();
+  // nouvelle version disponible ? (vérification en arrière-plan, en cache côté serveur)
+  api('/api/update').then((u) => {
+    const c = u.last_check || {};
+    markUpdateNav(!c.error && c.available ? (c.behind || 1) : 0);
+  }).catch(() => {});
 }
 
 window.addEventListener('hashchange', route);
@@ -1434,6 +1441,150 @@ VIEWS.journal = async (root) => {
   root.innerHTML = head('Journal', 'Évènements du serveur et des intégrations.', `<button class="btn" id="refresh">${icon('refresh')}Actualiser</button>`) + `
     <div class="card">${events.length ? `<table><thead><tr><th>Date</th><th>Niveau</th><th>Source</th><th>Message</th></tr></thead><tbody>${events.map((e) => `<tr><td class="mono small" style="white-space:nowrap">${esc(e.ts.replace('T', ' '))}</td><td>${lvl(e.level)}</td><td class="small">${esc(e.source)}</td><td>${esc(e.message)}</td></tr>`).join('')}</tbody></table>` : '<div class="list-empty">Journal vide.</div>'}</div>`;
   $('#refresh').onclick = () => route();
+};
+
+// ---------------------------------------------------------------- mises à jour
+const dlong = (iso) => (iso ? new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const UPD_STATES = {
+  idle: ['', 'aucune mise à jour en cours'], running: ['accent', 'en cours'], queued: ['accent', 'en attente du service'],
+  restarting: ['accent', 'redémarrage'], done: ['good', 'terminée'], error: ['bad', 'échec'],
+};
+
+function markUpdateNav(n) {
+  const a = $('#nav a[data-page="updates"]');
+  if (!a) return;
+  let b = a.querySelector('.nav-count');
+  if (!n) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('span'); b.className = 'nav-count'; a.appendChild(b); }
+  b.textContent = n > 99 ? '99+' : n;
+  b.title = 'Mise à jour disponible';
+}
+
+VIEWS.updates = async (root) => {
+  let timer = 0;
+  let stopped = false;
+  let info = await api('/api/update');
+
+  const commitLine = (l) => l.commit
+    ? `<span class="mono">${esc(l.commit.slice(0, 7))}</span>${l.date ? ` · ${esc(dlong(l.date))}` : ''}${l.subject ? ` · « ${esc(l.subject)} »` : ''}`
+    : '<span class="muted">commit inconnu (installation par archive)</span>';
+
+  function checkBlock(c) {
+    if (!c) return '<p class="muted">Pas encore vérifié.</p>';
+    if (c.error) return `<p class="bad-text">${esc(c.error)}</p>`;
+    let html = '';
+    if (c.available) {
+      html += `<p><span class="badge accent">${c.behind ? `${c.behind} nouveauté${c.behind > 1 ? 's' : ''}` : 'nouvelle version'}</span>
+        <span class="muted small">dernière version : ${c.remote ? commitLine(c.remote) : ''}</span></p>`;
+      if (c.commits && c.commits.length) {
+        html += `<ul class="upd-list">${c.commits.map((x) => `<li><span class="mono small">${esc(x.commit)}</span> ${esc(x.subject)} <span class="muted small">${esc(fdate(x.date))}</span></li>`).join('')}</ul>`;
+      }
+    } else {
+      html += '<p><span class="badge good">à jour</span> <span class="muted small">Jarvis a la dernière version publiée.</span></p>';
+    }
+    if (c.note) html += `<p class="help">${esc(c.note)}</p>`;
+    html += `<p class="help">Vérifié ${esc(dlong(c.checked))}${c.cached ? ' (résultat en cache)' : ''}.</p>`;
+    return html;
+  }
+
+  function clientBlock() {
+    const here = info.client || {};
+    const rel = (info.last_check || {}).client_release;
+    let html = here.available
+      ? `<p>Proposé par ce serveur : <b>${esc(here.version || '')}</b> ${here.commit ? `<span class="mono">${esc(here.commit.slice(0, 7))}</span>` : ''} · ${esc(fsize(here.size))} · ${esc(dlong(here.built || here.date))}</p>`
+      : '<p class="muted">Aucun Jarvis.exe sur ce serveur pour l’instant.</p>';
+    if (rel) {
+      if (rel.has_exe) {
+        html += `<p class="small">Dernière release GitHub : <b>${esc(rel.name || rel.tag)}</b> · ${esc(dlong(rel.published))}
+          ${rel.update ? ' <span class="badge accent">sera téléchargée avec la mise à jour</span>' : ' <span class="badge good">identique</span>'}</p>`;
+      } else {
+        html += `<p class="help">Release GitHub : ${esc(rel.note || 'aucun Jarvis.exe publié')}. Publiez-en une avec <span class="mono">publish.ps1</span> depuis le PC de développement.</p>`;
+      }
+    }
+    html += '<p class="help">Les logiciels PC connectés à ce serveur proposent eux-mêmes leur mise à jour en un clic.</p>';
+    return html;
+  }
+
+  function progressBlock(st) {
+    if (!st || !st.state || st.state === 'idle') return '';
+    const [cls, label] = UPD_STATES[st.state] || ['', st.state];
+    return `<div class="card" id="upd-progress"><div class="card-head"><h2>Progression</h2><span class="badge ${cls}">${esc(label)}</span></div>
+      <p>${esc(st.step || '')}${st.error ? ` — <span class="bad-text">${esc(st.error)}</span>` : ''}</p>
+      ${st.log && st.log.length ? `<pre class="upd-log">${esc(st.log.join('\n'))}</pre>` : ''}
+      ${st.finished ? `<p class="help">Terminé ${esc(dlong(st.finished))}.</p>` : ''}</div>`;
+  }
+
+  function render() {
+    const l = info.local || {};
+    const c = info.last_check;
+    const canUpdate = c && !c.error && (c.available || (c.client_release || {}).update);
+    const busy = ['running', 'queued', 'restarting'].includes((info.status || {}).state);
+    root.innerHTML = head('Mises à jour', 'Mettre Jarvis à jour depuis son dépôt GitHub, en un clic.',
+      `<button class="btn" id="upd-check">${icon('refresh')}Rechercher</button>
+       <button class="btn primary" id="upd-go" ${canUpdate && !busy ? '' : 'disabled'}>${icon('update')}Mettre à jour maintenant</button>`) + `
+      ${progressBlock(info.status)}
+      <div class="card"><div class="card-head"><h2>Jarvis (serveur)</h2></div>
+        <p>Version <b>${esc(l.version || '')}</b> · ${commitLine(l)}</p>
+        ${l.dirty ? '<p class="bad-text small">Des fichiers ont été modifiés localement : la mise à jour automatique refusera de les écraser.</p>' : ''}
+        <p class="small">Source : ${info.repo ? `<span class="mono">${esc(info.repo)}</span>` : '<span class="muted">aucune</span>'} · branche <span class="mono">${esc(info.branch || '')}</span></p>
+        <p class="help">Méthode : ${esc(info.mode_label)}.</p>
+        <div class="upd-check">${checkBlock(c)}</div></div>
+      <div class="card"><div class="card-head"><h2>Logiciel PC (Jarvis.exe)</h2></div>${clientBlock()}</div>`;
+    $('#upd-check', root).onclick = (e) => guard(e.currentTarget, async () => {
+      info.last_check = await api('/api/update/check', { method: 'POST' });
+      markUpdateNav(info.last_check.available ? (info.last_check.behind || 1) : 0);
+      render();
+    });
+    $('#upd-go', root).onclick = () => confirmUpdate();
+    if (busy) poll();
+  }
+
+  function confirmUpdate() {
+    const box = modal(`<h2>Mettre Jarvis à jour ?</h2>
+      <p>Jarvis va télécharger la nouvelle version, installer ses dépendances puis <b>redémarrer</b> (environ une minute).
+      Les réponses en cours seront interrompues ; vos données, réglages et comptes connectés sont conservés.</p>
+      <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-close>Annuler</button>
+      <button class="btn primary" id="upd-yes">Mettre à jour</button></div>`);
+    $('#upd-yes', box).onclick = (e) => guard(e.currentTarget, async () => {
+      info.status = await api('/api/update/start', { method: 'POST' });
+      closeModal();
+      render();
+    });
+  }
+
+  // suivi : statut, puis attente du redémarrage (le serveur ne répond plus quelques secondes)
+  let downSince = 0;
+  async function poll() {
+    clearTimeout(timer);
+    if (stopped) return;
+    try {
+      const st = await api('/api/update/status');
+      if (downSince) {                                  // de retour après redémarrage
+        downSince = 0;
+        info = await api('/api/update');
+        toast(`Jarvis a redémarré (${(info.local.commit || '').slice(0, 7)}).`, 'success');
+        markUpdateNav(info.last_check && info.last_check.available ? 1 : 0);
+        refreshStatus().catch(() => {});
+        render();
+        return;
+      }
+      info.status = st;
+      const el = $('#upd-progress', root);
+      if (el) el.outerHTML = progressBlock(st); else render();
+      if (['running', 'queued', 'restarting'].includes(st.state)) timer = setTimeout(poll, 1500);
+      else if (st.state === 'done' || st.state === 'error') { info = await api('/api/update'); render(); }
+    } catch (e) {
+      // serveur en cours de redémarrage : on attend qu'il revienne (2 minutes au plus)
+      downSince = downSince || Date.now();
+      const el = $('#upd-progress', root);
+      if (el) el.querySelector('p').textContent = 'Redémarrage de Jarvis… la page se mettra à jour toute seule.';
+      if (Date.now() - downSince < 180000) timer = setTimeout(poll, 2000);
+      else toast('Jarvis ne répond plus : consultez ses journaux sur le serveur (jarvis logs).', 'error');
+    }
+  }
+
+  render();
+  return () => { stopped = true; clearTimeout(timer); };
 };
 
 // ---------------------------------------------------------------- paramètres

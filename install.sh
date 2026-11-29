@@ -3,7 +3,7 @@
 #  J.A.R.V.I.S — installation serveur en une commande (Linux : Debian/Ubuntu,
 #  Fedora/RHEL, Arch, Raspberry Pi OS)
 #
-#    curl -fsSL https://raw.githubusercontent.com/VOTRE-COMPTE/jarvis/main/install.sh | sudo bash
+#    curl -fsSL https://raw.githubusercontent.com/jsprpg/J.A.R.V.I.S/main/install.sh | sudo bash
 #
 #  ou depuis un clone du dépôt :   sudo ./install.sh
 #
@@ -17,16 +17,19 @@
 #    --ollama-url URL     utiliser un Ollama existant (autre machine / GPU)
 #    --dir CHEMIN         dossier d'installation (défaut /opt/jarvis)
 #    --yes                aucune question : valeurs par défaut
+#    --update             mettre à jour une installation existante (code + dépendances
+#                         + redémarrage), sans rien demander : c'est ce que fait le
+#                         bouton « Mettre à jour » du panel (ou : sudo jarvis update)
 # =============================================================================
 set -euo pipefail
 
-REPO_URL="${JARVIS_REPO:-https://github.com/VOTRE-COMPTE/jarvis.git}"
+REPO_URL="${JARVIS_REPO:-https://github.com/jsprpg/J.A.R.V.I.S.git}"
 BRANCH="${JARVIS_BRANCH:-main}"
 INSTALL_DIR="/opt/jarvis"
 DATA_DIR="/var/lib/jarvis"
 SERVICE_USER="jarvis"
 
-MODEL="" PORT="" PASSWORD="" PANEL="" VOICE="" WHISPER="" OLLAMA_URL="" ASSUME_YES=0
+MODEL="" PORT="" PASSWORD="" PANEL="" VOICE="" WHISPER="" OLLAMA_URL="" ASSUME_YES=0 UPDATE_ONLY=0 NO_RESTART=0
 
 C0=$'\e[0m'; CB=$'\e[1m'; CC=$'\e[36m'; CG=$'\e[32m'; CY=$'\e[33m'; CR=$'\e[31m'; CD=$'\e[2m'
 say()  { printf '%s\n' "${CC}▸${C0} $*"; }
@@ -80,7 +83,9 @@ parse_args() {
       --ollama-url) OLLAMA_URL="$2"; shift 2 ;;
       --dir) INSTALL_DIR="$2"; shift 2 ;;
       --yes|-y) ASSUME_YES=1; shift ;;
-      -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+      --update) UPDATE_ONLY=1; ASSUME_YES=1; shift ;;
+      --no-restart) NO_RESTART=1; shift ;;
+      -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
       *) die "Option inconnue : $1" ;;
     esac
   done
@@ -124,11 +129,24 @@ fetch_code() {
   local here
   here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
   if [[ -n "$here" && -f "$here/server/jarvis_server/main.py" ]]; then
-    if [[ "$here" != "$INSTALL_DIR" ]]; then
+    if [[ "$here" != "$INSTALL_DIR" && -d "$here/.git" ]]; then
+      # clone complet du dépôt local (version enregistrée = dernier commit) : le bouton « Mettre à jour »
+      # du panel suivra ensuite le même dépôt distant (origin)
+      say "Copie du dépôt depuis $here…"
+      git config --global --add safe.directory "$here" 2>/dev/null || true
+      git config --global --add safe.directory "$here/.git" 2>/dev/null || true
+      rm -rf "$INSTALL_DIR.new"
+      git clone -q "$here" "$INSTALL_DIR.new" || die "Copie du dépôt impossible."
+      local origin
+      origin="$(git -C "$here" remote get-url origin 2>/dev/null || echo "$REPO_URL")"
+      git -C "$INSTALL_DIR.new" remote set-url origin "$origin"
+      [[ -d "$INSTALL_DIR/venv" ]] && mv "$INSTALL_DIR/venv" "$INSTALL_DIR.new/venv"
+      rm -rf "$INSTALL_DIR"
+      mv "$INSTALL_DIR.new" "$INSTALL_DIR"
+    elif [[ "$here" != "$INSTALL_DIR" ]]; then
       say "Copie des fichiers depuis $here…"
       mkdir -p "$INSTALL_DIR"
       cp -a "$here/server" "$here/install.sh" "$INSTALL_DIR/"
-      [[ -d "$here/.git" ]] && cp -a "$here/.git" "$INSTALL_DIR/" || true
     fi
   elif [[ -d "$INSTALL_DIR/.git" ]]; then
     say "Mise à jour du code…"
@@ -241,7 +259,7 @@ choose_options() {
 setup_python() {
   say "Création de l'utilisateur système et de l'environnement Python…"
   id -u "$SERVICE_USER" >/dev/null 2>&1 || useradd --system --home "$DATA_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
-  mkdir -p "$DATA_DIR"
+  mkdir -p "$DATA_DIR" "$DATA_DIR/update"
   python3 -m venv "$INSTALL_DIR/venv"
   "$INSTALL_DIR/venv/bin/pip" install -q --upgrade pip
   "$INSTALL_DIR/venv/bin/pip" install -q -r "$INSTALL_DIR/server/requirements.txt"
@@ -285,9 +303,20 @@ start_without_systemd() {
   warn "systemd absent (conteneur / WSL) : Jarvis est lancé en arrière-plan."
   cat > "$INSTALL_DIR/jarvis-run.sh" <<EOF
 #!/usr/bin/env bash
+# Boucle de lancement (sans systemd) : relance Jarvis après une mise à jour demandée depuis le panel.
 pkill -f "jarvis_server run" 2>/dev/null || true
-cd "$INSTALL_DIR/server" || exit 1
-exec sudo -u $SERVICE_USER env JARVIS_DATA="$DATA_DIR" PYTHONUNBUFFERED=1 "$INSTALL_DIR/venv/bin/python" -m jarvis_server run >> "$DATA_DIR/jarvis.log" 2>&1
+while true; do
+  cd "$INSTALL_DIR/server" || exit 1
+  sudo -u $SERVICE_USER env JARVIS_DATA="$DATA_DIR" JARVIS_UPDATER=wrapper JARVIS_SUPERVISED=1 PYTHONUNBUFFERED=1 \\
+    "$INSTALL_DIR/venv/bin/python" -m jarvis_server run >> "$DATA_DIR/jarvis.log" 2>&1
+  code=\$?
+  if [[ -f "$DATA_DIR/update/request" ]]; then
+    bash "$INSTALL_DIR/install.sh" --update --no-restart --dir "$INSTALL_DIR" >> "$DATA_DIR/jarvis.log" 2>&1 || true
+    continue
+  fi
+  [[ \$code -eq 3 ]] && continue      # redémarrage demandé par Jarvis
+  break
+done
 EOF
   chmod +x "$INSTALL_DIR/jarvis-run.sh"
   nohup "$INSTALL_DIR/jarvis-run.sh" >/dev/null 2>&1 &
@@ -311,9 +340,11 @@ Group=$SERVICE_USER
 WorkingDirectory=$INSTALL_DIR/server
 Environment=JARVIS_DATA=$DATA_DIR
 Environment=PYTHONUNBUFFERED=1
+Environment=JARVIS_UPDATER=systemd
+Environment=JARVIS_SUPERVISED=1
 ExecStart=$INSTALL_DIR/venv/bin/python -m jarvis_server run
-Restart=on-failure
-RestartSec=5
+Restart=always
+RestartSec=3
 NoNewPrivileges=true
 ProtectSystem=full
 ReadWritePaths=$DATA_DIR
@@ -321,8 +352,31 @@ ReadWritePaths=$DATA_DIR
 [Install]
 WantedBy=multi-user.target
 EOF
+  # Mise à jour depuis le panel : Jarvis (sans droits) dépose une demande dans $DATA_DIR/update/request ;
+  # ce service root la traite (install.sh --update) puis redémarre Jarvis. Le contenu de la demande est ignoré.
+  cat > /etc/systemd/system/jarvis-update.service <<EOF
+[Unit]
+Description=J.A.R.V.I.S - mise à jour demandée depuis le panel
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $INSTALL_DIR/install.sh --update --dir $INSTALL_DIR
+TimeoutStartSec=1800
+EOF
+  cat > /etc/systemd/system/jarvis-update.path <<EOF
+[Unit]
+Description=J.A.R.V.I.S - surveille les demandes de mise à jour du panel
+
+[Path]
+PathExists=$DATA_DIR/update/request
+Unit=jarvis-update.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
   systemctl daemon-reload
   systemctl enable --now jarvis >/dev/null 2>&1
+  systemctl enable --now jarvis-update.path >/dev/null 2>&1
   systemctl restart jarvis
   fi
 
@@ -345,11 +399,13 @@ case "\${1:-help}" in
   config) run_cli status ;;
   model) [[ -n "\${2:-}" ]] || { echo "Usage : jarvis model <nom>"; exit 1; }
          ollama pull "\$2" && run_cli setup --model "\$2" && "\$0" restart ;;
-  update) sudo bash "$INSTALL_DIR/install.sh" --yes --model "\$(run_cli status | sed -n 's/.*"model": "\\(.*\\)".*/\\1/p')" ;;
+  update) sudo bash "$INSTALL_DIR/install.sh" --update --dir "$INSTALL_DIR" ;;
   uninstall)
     read -rp "Supprimer Jarvis (le service et $INSTALL_DIR) ? Les données de $DATA_DIR sont conservées. [o/N] " r
     [[ "\$r" =~ ^[oO] ]] || exit 0
-    sudo systemctl disable --now jarvis; sudo rm -f /etc/systemd/system/jarvis.service /usr/local/bin/jarvis
+    sudo systemctl disable --now jarvis jarvis-update.path 2>/dev/null
+    sudo rm -f /etc/systemd/system/jarvis.service /etc/systemd/system/jarvis-update.service \\
+      /etc/systemd/system/jarvis-update.path /usr/local/bin/jarvis
     sudo rm -rf "$INSTALL_DIR"; echo "Jarvis désinstallé." ;;
   *) echo "Usage : jarvis {start|stop|restart|status|logs|token [nom]|passwd|config|model <nom>|update|uninstall}" ;;
 esac
@@ -394,8 +450,71 @@ summary() {
   echo
 }
 
+# ----- mise à jour (bouton du panel, « jarvis update ») ----------------------------------------------------
+upd_status() {  # upd_status état étape [erreur]
+  local clean_err commit=""
+  clean_err="$(printf '%s' "${3:-}" | tr '"\\' "''")"    # pas de guillemet ni d'antislash dans le JSON
+  commit="$(git -C "$INSTALL_DIR" rev-parse HEAD 2>/dev/null || true)"
+  printf '{"state": "%s", "step": "%s", "error": "%s", "updated": "%s", "commit": "%s"%s}\n' \
+    "$1" "$2" "$clean_err" "$(date -Iseconds)" "$commit" \
+    "$([[ "$1" == done || "$1" == error ]] && printf ', "finished": "%s"' "$(date -Iseconds)")" \
+    > "$DATA_DIR/update/status.json"
+  chown "$SERVICE_USER:$SERVICE_USER" "$DATA_DIR/update/status.json" 2>/dev/null || true
+}
+
+upd_fail() { upd_status error "échec" "$1"; die "$1"; }
+
+update_only() {
+  [[ $EUID -eq 0 ]] || die "Lancez la mise à jour avec sudo (ou : sudo jarvis update)."
+  # bash lit le script au fil de l'exécution : on travaille sur une copie, car git va remplacer ce fichier
+  if [[ "${JARVIS_UPDATE_COPY:-}" != "1" ]]; then
+    local copy
+    copy="$(mktemp /tmp/jarvis-update.XXXXXX.sh)"
+    cp "${BASH_SOURCE[0]:-$0}" "$copy"
+    JARVIS_UPDATE_COPY=1 exec bash "$copy" "$@"
+  fi
+  mkdir -p "$DATA_DIR/update"
+  chown "$SERVICE_USER:$SERVICE_USER" "$DATA_DIR/update" 2>/dev/null || true
+  rm -f "$DATA_DIR/update/request"
+  : > "$DATA_DIR/update/update.log"
+  chmod 644 "$DATA_DIR/update/update.log"
+  exec > >(tee -a "$DATA_DIR/update/update.log") 2>&1
+  say "Mise à jour de Jarvis ($INSTALL_DIR)…"
+  upd_status running "téléchargement du code"
+  [[ -d "$INSTALL_DIR/.git" ]] || upd_fail "installation sans git : relancez l'installation complète (install.sh)"
+  git config --global --add safe.directory "$INSTALL_DIR" 2>/dev/null || true
+  local branch before after
+  branch="$(git -C "$INSTALL_DIR" rev-parse --abbrev-ref HEAD)"
+  [[ -z "$(git -C "$INSTALL_DIR" status --porcelain --untracked-files=no)" ]] \
+    || upd_fail "des fichiers ont été modifiés dans $INSTALL_DIR : mise à jour annulée pour ne rien écraser"
+  before="$(git -C "$INSTALL_DIR" rev-parse HEAD)"
+  git -C "$INSTALL_DIR" fetch -q origin "$branch" || upd_fail "téléchargement impossible (git fetch $branch)"
+  git -C "$INSTALL_DIR" merge --ff-only -q "origin/$branch" \
+    || upd_fail "mise à jour impossible : l'historique local a divergé de origin/$branch"
+  after="$(git -C "$INSTALL_DIR" rev-parse HEAD)"
+  ok "Code : ${before:0:7} → ${after:0:7}"
+  upd_status running "dépendances Python"
+  say "Dépendances Python…"
+  "$INSTALL_DIR/venv/bin/pip" install -q --disable-pip-version-check -r "$INSTALL_DIR/server/requirements.txt" \
+    || upd_fail "installation des dépendances impossible (pip)"
+  if "$INSTALL_DIR/venv/bin/python" -c "import faster_whisper" 2>/dev/null; then
+    "$INSTALL_DIR/venv/bin/pip" install -q --disable-pip-version-check -r "$INSTALL_DIR/server/requirements-voice.txt" \
+      || warn "Mise à jour de la voix incomplète."
+  fi
+  chown -R "$SERVICE_USER:$SERVICE_USER" "$DATA_DIR"
+  if [[ $NO_RESTART -eq 0 ]]; then
+    upd_status restarting "redémarrage de Jarvis"
+    if [[ -d /run/systemd/system ]] && systemctl list-unit-files jarvis.service >/dev/null 2>&1; then
+      systemctl restart jarvis
+    fi
+  fi
+  upd_status done "mise à jour terminée"
+  ok "Jarvis est à jour (${after:0:7})."
+}
+
 main() {
   parse_args "$@"
+  if [[ $UPDATE_ONLY -eq 1 ]]; then update_only "$@"; exit 0; fi
   banner
   detect_system
   install_packages

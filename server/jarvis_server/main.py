@@ -22,6 +22,7 @@ from .integrations import TYPES, manager
 from . import maildigest
 from . import files as fileslib
 from . import clientlink
+from . import updater
 from .reports import generate_report, scheduler
 
 WEB_DIR = BASE_DIR / "web"
@@ -35,6 +36,10 @@ async def lifespan(app: FastAPI):
     task = asyncio.create_task(scheduler())
     digest_task = asyncio.create_task(maildigest.loop())
     files_task = asyncio.create_task(fileslib.worker())
+    try:
+        updater.on_boot()                 # une mise à jour attendait ce redémarrage
+    except Exception as e:                # jamais bloquant
+        db.log("update", f"Statut de mise à jour illisible : {e}", "warning")
     yield
     task.cancel()
     digest_task.cancel()
@@ -302,7 +307,7 @@ async def del_memory(mid: str, who: str = Auth):
 # ----- configuration --------------------------------------------------------------------------
 EDITABLE = {"assistant_name", "language", "ollama_url", "model", "system_prompt", "keep_alive",
             "tools_enabled", "history_turns", "options", "stt", "tts", "reports", "think", "public_url",
-            "mail_digest", "files"}
+            "mail_digest", "files", "updates"}
 
 
 @app.get("/api/config")
@@ -735,6 +740,48 @@ async def events(limit: int = 200, who: str = Auth):
 
 
 # ----- client PC & panel -------------------------------------------------------------------------------
+# ----- mises à jour (panel uniquement : une session administrateur, jamais un jeton d'API) -----------------
+def _panel_only(who: str) -> None:
+    if who != "panel":
+        raise HTTPException(403, "Réservé au panel (connexion administrateur).")
+
+
+@app.get("/api/update")
+async def update_info(who: str = Auth):
+    _panel_only(who)
+    out = updater.info()
+    if config.data.get("updates", {}).get("auto_check", True):
+        out["last_check"] = await updater.check()          # en cache 30 min
+    return out
+
+
+@app.post("/api/update/check")
+async def update_check(who: str = Auth):
+    _panel_only(who)
+    return await updater.check(force=True)
+
+
+@app.post("/api/update/start")
+async def update_start(who: str = Auth):
+    _panel_only(who)
+    try:
+        return await updater.start()
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/api/update/status")
+async def update_status(who: str = Auth):
+    _panel_only(who)
+    return {**updater.status(), "local": updater.local(), "version": __version__}
+
+
+@app.get("/api/client/latest")
+async def client_latest(who: str = Auth):
+    """Logiciel PC proposé par ce serveur : le client compare avec sa propre version pour se mettre à jour."""
+    return updater.client_local()
+
+
 @app.get("/download/client")
 async def download_client(who: str = Auth):
     path = DOWNLOADS_DIR / "Jarvis.exe"

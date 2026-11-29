@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 import webview
 
-from . import __version__, settings as cfg
+from . import __version__, selfupdate, settings as cfg
 from .server import JarvisServer, ServerError
 from .viewer import LocalServer, Viewer
 from .voice import UI, VoiceEngine, list_input_devices, list_local_voices
@@ -94,6 +94,41 @@ class Api:
         if self._engine:
             self._engine.detach(key)
 
+    # ----- mise à jour du logiciel ----------------------------------------------------------------
+    def check_update(self) -> dict:
+        srv = self._engine.server if self._engine else None
+        if not srv:
+            return {"error": "Serveur non connecté.", "current": selfupdate.build_info()}
+        try:
+            return selfupdate.compare(srv.client_latest())
+        except ServerError as e:
+            return {"error": str(e), "current": selfupdate.build_info()}
+
+    def install_update(self) -> None:
+        """Télécharge la nouvelle version depuis le serveur, la met en place et relance le logiciel."""
+        import threading
+        ui = UI(lambda code: self._window and self._window.evaluate_js(code))
+
+        def work():
+            try:
+                info = self.check_update()
+                if info.get("error") or not info.get("available"):
+                    ui.js("updateProgress", -1, info.get("error") or "Le logiciel est déjà à jour.")
+                    return
+                exe = selfupdate.install(self._engine.server, info["latest"],
+                                         lambda p: ui.js("updateProgress", round(p, 3), ""))
+                ui.js("updateProgress", 1, "Redémarrage…")
+                selfupdate.relaunch(exe)
+                if self._engine:
+                    self._engine.shutdown()
+                if self._window:
+                    self._window.destroy()
+            except Exception as e:
+                log.exception("Mise à jour du logiciel")
+                ui.js("updateProgress", -1, f"Mise à jour impossible : {e}")
+
+        threading.Thread(target=work, daemon=True, name="jarvis-update").start()
+
     def open_panel(self) -> None:
         webbrowser.open(self._settings.get("server_url", ""))
 
@@ -155,6 +190,7 @@ class Api:
 
 def main() -> None:
     cfg.APP_DIR.mkdir(parents=True, exist_ok=True)
+    selfupdate.on_start(sys.argv)                    # après une mise à jour : attendre l'ancienne version
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s",
                         filename=str(cfg.APP_DIR / "client.log"), encoding="utf-8")
     api = Api()
@@ -200,10 +236,23 @@ def main() -> None:
             for p in paths:
                 engine.attach(p)
 
+    def watch_updates():
+        # une nouvelle version du logiciel est-elle proposée par le serveur ? (au démarrage puis toutes les 6 h)
+        import time as _t
+        _t.sleep(25)
+        while True:
+            info = api.check_update()
+            if info.get("available"):
+                UI(call_js).js("showUpdate", info)
+            _t.sleep(6 * 3600)
+
     def on_loaded():
         if not started["done"]:
             started["done"] = True
             engine.start()
+            if selfupdate.frozen():
+                import threading
+                threading.Thread(target=watch_updates, daemon=True, name="jarvis-update-watch").start()
             try:
                 from webview.dom import DOMEventHandler
                 window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)

@@ -1,7 +1,7 @@
 # =============================================================================
 #  J.A.R.V.I.S - installation serveur Windows en une commande (PowerShell) :
 #
-#    irm https://raw.githubusercontent.com/VOTRE-COMPTE/jarvis/main/install.ps1 | iex
+#    irm https://raw.githubusercontent.com/jsprpg/J.A.R.V.I.S/main/install.ps1 | iex
 #
 #  ou depuis un clone :   powershell -ExecutionPolicy Bypass -File install.ps1
 #
@@ -12,7 +12,8 @@
 $ErrorActionPreference = "Continue"
 $ProgressPreference = "SilentlyContinue"
 
-$RepoZip    = if ($env:JARVIS_REPO_ZIP) { $env:JARVIS_REPO_ZIP } else { "https://github.com/VOTRE-COMPTE/jarvis/archive/refs/heads/main.zip" }
+$RepoZip    = if ($env:JARVIS_REPO_ZIP) { $env:JARVIS_REPO_ZIP } else { "https://github.com/jsprpg/J.A.R.V.I.S/archive/refs/heads/main.zip" }
+$RepoApi    = "https://api.github.com/repos/jsprpg/J.A.R.V.I.S/commits/main"   # version installee (mises a jour)
 $Root       = Join-Path $env:LOCALAPPDATA "Jarvis"
 $AppDir     = Join-Path $Root "app"
 $DataDir    = Join-Path $Root "data"
@@ -82,6 +83,14 @@ function Install-Jarvis {
         if (Test-Path $AppDir) { Remove-Item $AppDir -Recurse -Force }
         Move-Item $src.FullName $AppDir
     }
+    # Version installee : permet au bouton "Mettre a jour" du panel de savoir s'il y a du nouveau
+    $commit = ""
+    if ($here -and (Test-Path (Join-Path $here ".git")) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+        $commit = (& git -C $here rev-parse HEAD 2>$null)
+    } else {
+        try { $commit = (Invoke-RestMethod $RepoApi -Headers @{ "User-Agent" = "Jarvis-Installer" } -TimeoutSec 15).sha } catch { }
+    }
+    if ($commit) { Set-Content -Encoding ASCII (Join-Path $AppDir "COMMIT") $commit.Trim() }
     Ok "Code installe dans $AppDir"
 
     # --- Ollama ---------------------------------------------------------------------------
