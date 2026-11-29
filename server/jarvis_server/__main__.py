@@ -12,6 +12,8 @@ def cmd_run(args) -> None:
     from .config import config
     host = args.host or config.data["host"]
     port = args.port or config.data["port"]
+    import os
+    os.environ["JARVIS_LISTEN"] = f"{host}:{port}"      # adresses proposées à l'appli mobile
     print(f"J.A.R.V.I.S en écoute sur http://{host}:{port}")
     uvicorn.run("jarvis_server.main:app", host=host, port=int(port), log_level="info", proxy_headers=True,
                 forwarded_allow_ips="*")

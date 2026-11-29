@@ -246,7 +246,8 @@ class Assistant:
                              "résultats, personnes, produits), cherche au lieu de supposer, puis réponds à partir des "
                              "pages trouvées en citant le site. Ne dis jamais que tu n'as pas accès à internet.")
             if display.available(source):
-                parts.append("L'utilisateur te parle depuis le logiciel Jarvis sur son PC : tu peux lui AFFICHER des "
+                where = "l'application Jarvis sur son téléphone" if source == "mobile" else "le logiciel Jarvis sur son PC"
+                parts.append(f"L'utilisateur te parle depuis {where} : tu peux lui AFFICHER des "
                              "documents, images, vidéos, pages web et vidéos YouTube dans des onglets (outil "
                              "open_tab, avec start pour démarrer une vidéo à un moment précis) et les fermer "
                              "(close_tabs). Quand il demande d'ouvrir, d'afficher ou de mettre quelque chose, "

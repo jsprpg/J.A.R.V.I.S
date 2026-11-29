@@ -10,3 +10,8 @@ client/*.spec
 .playwright-mcp/
 *.log
 client/jarvis_client/_build.py
+mobile/node_modules/
+mobile/android/local.properties
+mobile/android/app/build/
+mobile/android/build/
+mobile/android/.gradle/

@@ -267,6 +267,44 @@ Tout est rangé dans `Documents\Jarvis 3D` (projets `.blend`, `Rendus`, `Exports
 
 ---
 
+## 3 bis. Application Android
+
+Jarvis existe aussi sur votre téléphone Android. On y retrouve la boule animée, et on peut lui parler, écrire, envoyer une photo ou un fichier. Il affiche aussi les images, vidéos et vidéos YouTube qu'il ouvre pour vous.
+
+**Installer**
+
+1. Dans le panel, ouvrez la page **Appli mobile**.
+2. Scannez le QR code avec l'appareil photo du téléphone, ou ouvrez `http://<serveur>:8765/download/jarvis.apk`.
+3. Android demande d'autoriser l'installation depuis le navigateur. C'est normal pour une application hors Play Store.
+
+**Connecter le téléphone**
+
+1. Dans le panel, cliquez sur **Générer un code** (6 chiffres, à usage unique, valable 10 minutes).
+2. Dans l'application, saisissez l'adresse du serveur (par exemple `192.168.1.20:8765`), puis ce code.
+3. Le téléphone reçoit son propre jeton d'accès. Vous pourrez le déconnecter depuis la même page du panel.
+
+**Utilisation**
+
+- **Parler** : touchez le micro ou la boule. L'enregistrement s'arrête tout seul après un silence. Le micro fonctionne même si le serveur est en simple `http://` sur le réseau local.
+- **Mode conversation** (Réglages ⋮) : après chaque réponse, Jarvis vous écoute à nouveau.
+- **Joindre** : le trombone propose une photo, l'appareil photo ou un fichier. Jarvis le lit comme sur le panel.
+- **Affichage** : « montre-moi la vidéo de… » ouvre la vidéo dans l'application. Les pages web s'ouvrent dans le navigateur du téléphone.
+- **Mises à jour** : quand le serveur propose une APK plus récente, l'application affiche **Nouvelle version → Installer**.
+- **Réseau** : le téléphone doit être sur le même Wi-Fi que le serveur. Depuis l'extérieur, utilisez une adresse publique HTTPS (reverse-proxy) ou un VPN, par exemple Tailscale ou WireGuard.
+
+**Compiler l'APK** (sur le PC de développement : Node.js, JDK 21, SDK Android 35)
+
+```powershell
+mobile\build.ps1            # APK signée, rangée dans server\jarvis_server\mobile\
+mobile\build.ps1 -Install   # puis installation sur le téléphone branché en USB
+```
+
+- **Version** : elle vient de `mobile/package.json`. Augmentez-la avant chaque nouvelle version : les téléphones comparent ce numéro pour proposer la mise à jour.
+- **Clé de signature** : elle est créée au premier build dans `%USERPROFILE%\.jarvis\android\` et n'est jamais dans le dépôt. **Sauvegardez ce dossier** : sans cette clé, Android refusera d'installer une nouvelle version par-dessus l'ancienne. Il faudrait alors désinstaller l'application.
+- **Livraison** : l'APK est commitée avec le serveur. Chaque serveur la reçoit donc avec ses mises à jour (bouton du panel ou `sudo jarvis update`).
+
+---
+
 ## 4. Intégrations
 
 Chaque compte connecté donne de nouveaux **outils** au modèle (« Jarvis, lis mes mails non lus »,

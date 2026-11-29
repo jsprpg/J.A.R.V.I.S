@@ -1,0 +1,513 @@
+/* J.A.R.V.I.S — application Android (page servie par Capacitor depuis http://localhost).
+ * Parle au serveur Jarvis avec un jeton personnel obtenu par appairage (code à 6 chiffres du panel). */
+'use strict';
+
+const APP = window.JARVIS_APP || { version: 'dev', code: 0 };
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ICONS = {
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+  clip: '<path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  menu: '<circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/>',
+  speaker: '<path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
+  mute: '<path d="M11 5 6 9H2v6h4l5 4z"/><path d="m22 9-6 6M16 9l6 6"/>',
+  ext: '<path d="M14 3h7v7M21 3l-9 9"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
+};
+const icon = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`;
+
+// ---------------------------------------------------------------- réglages locaux
+const store = {
+  get: (k, d = null) => { try { const v = localStorage.getItem('jarvis.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set: (k, v) => localStorage.setItem('jarvis.' + k, JSON.stringify(v)),
+  del: (k) => localStorage.removeItem('jarvis.' + k),
+};
+let server = store.get('server', '');
+let token = store.get('token', '');
+let status = null;
+
+function toast(msg, type = '', ms = 3200) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast ' + type;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add('hidden'), ms);
+}
+
+function normalizeServer(raw) {
+  let s = String(raw || '').trim().replace(/\s+/g, '').replace(/\/+$/, '');
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+  try {
+    const u = new URL(s);
+    if (u.protocol === 'http:' && !u.port && /^(\d+\.){3}\d+$|^[^.]+$/.test(u.hostname)) u.port = '8765';   // IP locale sans port
+    return u.origin + u.pathname.replace(/\/+$/, '');
+  } catch { return ''; }
+}
+
+async function api(path, { method, json, body, auth = true, timeout = 0, raw = false } = {}) {
+  const headers = {};
+  if (auth && token) headers.Authorization = 'Bearer ' + token;
+  if (json !== undefined) headers['Content-Type'] = 'application/json';
+  const ctrl = timeout ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeout) : 0;
+  let r;
+  try {
+    r = await fetch(server + path, { method: method || (json !== undefined || body ? 'POST' : 'GET'), headers,
+      body: json !== undefined ? JSON.stringify(json) : body, signal: ctrl?.signal });
+  } catch (e) {
+    setConn(false);
+    throw new Error(e.name === 'AbortError' ? 'Le serveur ne répond pas.' : 'Serveur injoignable : vérifiez le Wi-Fi ou l’adresse.');
+  } finally { clearTimeout(timer); }
+  setConn(true);
+  if (r.status === 401 && auth) { logout('Ce téléphone a été déconnecté du serveur : appairez-le à nouveau.'); throw new Error('Non connecté'); }
+  if (!r.ok) {
+    let detail = r.statusText;
+    try { detail = (await r.json()).detail || detail; } catch {}
+    throw new Error(typeof detail === 'string' ? detail : 'Erreur ' + r.status);
+  }
+  return raw ? r : r.json();
+}
+
+function setConn(ok) { const d = $('#conn-dot'); if (d) d.className = 'dot ' + (ok ? 'ok' : 'bad'); }
+
+// ---------------------------------------------------------------- appairage
+let pairOrb = null;
+function showPair(msg = '') {
+  $('#main').classList.add('hidden');
+  $('#pair').classList.remove('hidden');
+  $('#pair-url').value = server.replace(/^http:\/\//, '');
+  $('#pair-error').textContent = msg;
+  if (!pairOrb && window.JarvisOrb) { pairOrb = new JarvisOrb($('#pair-orb')); pairOrb.setState('idle'); }
+}
+
+function deviceName() {
+  const m = navigator.userAgent.match(/Android [\d.]+; ([^;)]+?)(?: Build|\))/);
+  return (m ? m[1] : 'Android').trim().slice(0, 40);
+}
+
+async function checkServer(url) {
+  const prev = server;
+  server = url;
+  try {
+    const h = await api('/api/health', { auth: false, timeout: 8000 });
+    if (h.name !== 'jarvis') throw new Error('Ce n’est pas un serveur Jarvis.');
+    return h;
+  } catch (e) { server = prev; throw e; }
+}
+
+$('#pair-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = $('button[type=submit]', e.target);
+  const url = normalizeServer($('#pair-url').value);
+  const code = $('#pair-code').value.replace(/\D/g, '');
+  $('#pair-error').textContent = '';
+  if (!url) return ($('#pair-error').textContent = 'Adresse invalide.');
+  if (code.length !== 6) return ($('#pair-error').textContent = 'Le code fait 6 chiffres.');
+  btn.disabled = true; btn.textContent = 'Connexion…';
+  try {
+    await checkServer(url);
+    const r = await api('/api/mobile/pair', { json: { code, device: deviceName() }, auth: false, timeout: 15000 });
+    token = r.token;
+    store.set('server', server); store.set('token', token);
+    $('#pair-code').value = '';
+    await startMain();
+    toast(`Connecté à ${r.assistant_name || 'Jarvis'}.`);
+  } catch (err) {
+    $('#pair-error').textContent = err.message;
+  } finally { btn.disabled = false; btn.textContent = 'Connecter'; }
+};
+$('#pair-code').oninput = (e) => {
+  const d = e.target.value.replace(/\D/g, '').slice(0, 6);
+  e.target.value = d.length > 3 ? d.slice(0, 3) + ' ' + d.slice(3) : d;
+};
+$('#pair-token-go').onclick = async () => {
+  const url = normalizeServer($('#pair-url').value);
+  const tok = $('#pair-token').value.trim();
+  if (!url || !tok.startsWith('jrv_')) return ($('#pair-error').textContent = 'Renseignez l’adresse du serveur et un jeton commençant par jrv_.');
+  try {
+    await checkServer(url);
+    token = tok;
+    await api('/api/auth/me', { timeout: 8000 });
+    store.set('server', server); store.set('token', token);
+    await startMain();
+  } catch (err) { token = ''; $('#pair-error').textContent = err.message; }
+};
+
+function logout(msg = '') {
+  token = '';
+  store.del('token'); store.del('conv');
+  closeOverlays();
+  stopAll();
+  showPair(msg);
+}
+
+// ---------------------------------------------------------------- conversation
+let orb = null;
+let convId = store.get('conv', null);
+let speak = store.get('speak', true);
+let loopMode = store.get('loop', false);
+let busy = false;
+const msgs = $('#messages');
+const setState = (s, text) => { orb && orb.setState(s); $('#orb-status').textContent = text; };
+
+function linkify(text) {
+  let h = esc(text);
+  h = h.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+  h = h.replace(/(https?:\/\/[^\s<>"')\]]+)/g, '<a href="$1" data-ext>$1</a>');
+  return h;
+}
+
+function add(role, text, meta = '') {
+  const el = document.createElement('div');
+  el.className = 'msg ' + role;
+  el.innerHTML = (role === 'assistant' ? linkify(text) : esc(text)) + (meta ? `<span class="meta">${esc(meta)}</span>` : '');
+  msgs.appendChild(el);
+  msgs.scrollTop = msgs.scrollHeight;
+  $('#orb-wrap').classList.toggle('small', msgs.children.length > 1);
+  return el;
+}
+
+msgs.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-ext]');
+  if (a) { e.preventDefault(); openExternal(a.href); }
+});
+
+function openExternal(url) {
+  // Capacitor confie toute adresse extérieure au navigateur du téléphone
+  if (/^https?:\/\//i.test(url)) window.location.href = url;
+}
+
+async function loadHistory() {
+  msgs.innerHTML = '';
+  if (convId) {
+    try {
+      for (const m of await api('/api/conversations/' + convId)) {
+        const att = m.content.match(/\n\[Fichiers joints : (.*)\]$/);
+        add(m.role, att ? m.content.slice(0, att.index) : m.content, att ? 'pièces jointes : ' + att[1].replace(/ \(id \w+\)/g, '') : '');
+      }
+    } catch {}
+  }
+  if (!msgs.children.length) add('assistant', `Bonjour. Je suis ${status?.assistant_name || 'Jarvis'}, à votre service.`);
+}
+
+// ---- audio : synthèse vocale du serveur, niveau pour la boule
+let audioCtx = null, current = null, rafId = 0;
+const ctx = () => {
+  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+};
+function meter(an, gain = 4) {
+  const data = new Uint8Array(an.fftSize);
+  const loop = () => {
+    an.getByteTimeDomainData(data);
+    let sum = 0;
+    for (const v of data) sum += ((v - 128) / 128) ** 2;
+    orb.setLevel(Math.min(1, Math.sqrt(sum / data.length) * gain));
+    rafId = requestAnimationFrame(loop);
+  };
+  loop();
+}
+const stopMeter = () => { cancelAnimationFrame(rafId); orb && orb.setLevel(0); };
+
+async function say(text) {
+  const clean = text.replace(/https?:\/\/\S+/g, '').replace(/[*#_`>|]/g, ' ').trim();
+  if (!speak || !status?.tts || !/[\p{L}\p{N}]/u.test(clean)) return;
+  setState('speaking', 'parle');
+  try {
+    const r = await api('/api/tts', { json: { text: clean.slice(0, 3000) }, raw: true });
+    const buf = await ctx().decodeAudioData(await r.arrayBuffer());
+    const src = ctx().createBufferSource();
+    const an = ctx().createAnalyser(); an.fftSize = 1024;
+    src.buffer = buf; src.connect(an); an.connect(ctx().destination);
+    current = src;
+    meter(an);
+    await new Promise((res) => { src.onended = res; src.start(); });
+  } catch { /* voix indisponible : la réponse reste affichée */ }
+  stopMeter();
+  current = null;
+}
+function stopSpeaking() { if (current) { try { current.stop(); } catch {} current = null; } stopMeter(); }
+
+// ---- pièces jointes : envoyées tout de suite, lues par le serveur en arrière-plan
+let pending = [];
+const done = (p) => p.status === 'prêt' || p.status === 'erreur';
+function renderChips() {
+  const bar = $('#attach-bar');
+  bar.classList.toggle('hidden', !pending.length);
+  bar.innerHTML = pending.map((p) => {
+    const state = p.error ? p.error : !p.id ? `envoi ${Math.round((p.up || 0) * 100)} %` : p.status === 'prêt' ? 'lu · prêt'
+      : p.status === 'erreur' ? p.detail : p.status === 'en attente' ? 'en attente' : `lecture ${Math.round((p.progress || 0) * 100)} %`;
+    return `<div class="chip ${p.status === 'prêt' ? 'ok' : ''} ${p.error || p.status === 'erreur' ? 'err' : ''}"><div><b>${esc(p.name)}</b><small>${esc(state)}</small></div><button type="button" data-key="${p.key}">✕</button></div>`;
+  }).join('');
+  $$('button[data-key]', bar).forEach((b) => (b.onclick = () => { pending = pending.filter((p) => p.key !== b.dataset.key); renderChips(); updateButtons(); }));
+}
+function upload(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', server + '/api/files' + (convId ? '?conversation_id=' + encodeURIComponent(convId) : ''));
+    xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      let d = null; try { d = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status === 401) { logout('Ce téléphone a été déconnecté du serveur.'); return reject(new Error('Non connecté')); }
+      xhr.status < 400 ? resolve(d) : reject(new Error((d && d.detail) || 'Envoi impossible'));
+    };
+    xhr.onerror = () => reject(new Error('Envoi interrompu'));
+    const fd = new FormData();
+    fd.append('file', file, file.name || 'photo.jpg');
+    xhr.send(fd);
+  });
+}
+function addFiles(list) {
+  for (const file of list) {
+    const p = { key: Math.random().toString(36).slice(2), name: file.name || 'photo.jpg', up: 0 };
+    pending.push(p);
+    upload(file, (r) => { p.up = r; renderChips(); })
+      .then((row) => { Object.assign(p, { id: row.id, status: row.status, progress: row.progress, detail: row.detail }); renderChips(); })
+      .catch((e) => { p.error = e.message; renderChips(); });
+  }
+  renderChips(); updateButtons();
+}
+setInterval(async () => {
+  const todo = pending.filter((p) => p.id && !done(p));
+  for (const p of todo) {
+    try { const f = await api(`/api/files/${p.id}?light=1`); Object.assign(p, { status: f.status, progress: f.progress, detail: f.detail }); } catch {}
+  }
+  if (todo.length) renderChips();
+}, 1500);
+
+// ---- envoi d'un message
+async function send(text) {
+  text = (text || '').trim();
+  if (busy) return;
+  if (pending.some((p) => !p.id && !p.error)) return toast('Patientez : un fichier est encore en cours d’envoi.');
+  const ready = pending.filter((p) => p.id && p.status !== 'erreur');
+  if (!text && !ready.length) return;
+  busy = true;
+  stopSpeaking();
+  add('user', text || (ready.length > 1 ? 'Lis ces fichiers.' : 'Lis ce fichier.'), ready.length ? 'pièces jointes : ' + ready.map((p) => p.name).join(', ') : '');
+  pending = []; renderChips();
+  $('#input').value = ''; autoGrow(); updateButtons();
+  const typing = add('assistant', '');
+  typing.classList.add('typing'); typing.innerHTML = '<i></i><i></i><i></i>';
+  setState('thinking', ready.some((p) => !done(p)) ? 'lecture du fichier' : 'réflexion');
+  let reply = '';
+  try {
+    const r = await api('/api/chat', { json: { message: text, conversation_id: convId, source: 'mobile', files: ready.map((p) => p.id) } });
+    typing.remove();
+    convId = r.conversation_id; store.set('conv', convId);
+    reply = r.reply || '';
+    add('assistant', reply, r.tools_used?.length ? 'outils : ' + r.tools_used.join(', ') : '');
+    for (const a of r.actions || []) applyAction(a);
+    busy = false;
+    await say(reply);
+  } catch (e) {
+    typing.remove();
+    busy = false;
+    setState('error', 'erreur');
+    add('assistant', 'Erreur : ' + e.message);
+    setTimeout(() => setState('idle', 'en veille'), 1500);
+    return;
+  }
+  setState('idle', 'en veille');
+  // Mode conversation : on réécoute, sauf si Jarvis a ouvert quelque chose à regarder
+  if (loopMode && $('#viewer').classList.contains('hidden') && !document.hidden) listen();
+}
+
+// ---- micro : enregistrement, arrêt automatique après un silence, transcription par le serveur
+let rec = null;
+async function listen() {
+  if (rec) { rec.stop(); return; }
+  if (busy) return;
+  if (!status?.stt) return toast('La reconnaissance vocale n’est pas installée sur le serveur.', 'error');
+  stopSpeaking();
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch { return toast('Micro refusé : autorisez-le dans les paramètres Android de l’appli Jarvis.', 'error', 5000); }
+  const chunks = [];
+  const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+  rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  const an = ctx().createAnalyser(); an.fftSize = 1024;
+  ctx().createMediaStreamSource(stream).connect(an);
+  const data = new Uint8Array(an.fftSize);
+  let lastVoice = performance.now(), heard = false;
+  const started = performance.now();
+  const loop = () => {
+    if (!rec) return;
+    an.getByteTimeDomainData(data);
+    let sum = 0; for (const v of data) sum += ((v - 128) / 128) ** 2;
+    const lvl = Math.min(1, Math.sqrt(sum / data.length) * 5);
+    orb.setLevel(lvl);
+    if (lvl > 0.08) { lastVoice = performance.now(); heard = true; }
+    const now = performance.now();
+    if ((heard && now - lastVoice > 1500) || now - started > 30000 || (!heard && now - started > 7000)) { rec.state === 'recording' && rec.stop(); return; }
+    rafId = requestAnimationFrame(loop);
+  };
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop());
+    stopMeter();
+    $('#mic').classList.remove('rec');
+    rec = null;
+    if (!heard) { setState('idle', 'en veille'); return; }
+    setState('thinking', 'transcription');
+    const type = chunks[0]?.type || mime || 'audio/webm';
+    const fd = new FormData();
+    fd.append('audio', new Blob(chunks, { type }), type.includes('mp4') ? 'voice.m4a' : 'voice.webm');
+    try {
+      const r = await api('/api/stt', { body: fd });
+      if (r.text && r.text.trim()) send(r.text);
+      else { setState('idle', 'en veille'); toast('Je n’ai rien entendu.'); }
+    } catch (e) { setState('error', 'erreur'); toast(e.message, 'error'); setTimeout(() => setState('idle', 'en veille'), 1200); }
+  };
+  rec.start();
+  $('#mic').classList.add('rec');
+  setState('listening', 'écoute');
+  loop();
+}
+function stopAll() { if (rec) { rec.onstop = null; try { rec.stop(); } catch {} rec = null; } stopSpeaking(); }
+
+// ---------------------------------------------------------------- onglet d'affichage (actions renvoyées par Jarvis)
+const blobs = [];
+function youtubeId(u) {
+  const m = String(u).match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/);
+  return m ? m[1] : '';
+}
+function openViewer(title, html, ext = '') {
+  $('#viewer-title').textContent = title || '';
+  $('#viewer-body').innerHTML = html;
+  $('#viewer-ext').classList.toggle('hidden', !ext);
+  $('#viewer-ext').onclick = () => openExternal(ext);
+  $('#viewer').classList.remove('hidden');
+  history.pushState({ overlay: 'viewer' }, '');
+}
+async function applyAction(a) {
+  if (a.type === 'close') return closeOverlays();
+  if (a.type !== 'open') return;
+  if (a.url) {
+    const id = youtubeId(a.url);
+    if (id) {
+      const start = a.start ? `&start=${Math.floor(a.start)}` : '';
+      return openViewer(a.title || 'YouTube', `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1${start}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>`, a.url);
+    }
+    toast('Ouverture dans le navigateur…');
+    return openExternal(a.url);
+  }
+  if (a.file) {
+    try {
+      const f = await api(`/api/files/${a.file}`);
+      const media = { image: 'img', video: 'video', audio: 'audio' }[f.kind];
+      if (media && f.has_original) {
+        const r = await api(`/api/files/${a.file}/raw?inline=1`, { raw: true });
+        const url = URL.createObjectURL(await r.blob());
+        blobs.push(url);
+        const t = a.start ? `#t=${Math.floor(a.start)}` : '';
+        const el = media === 'img' ? `<img src="${url}" alt="">` : `<${media} src="${url}${t}" controls autoplay playsinline></${media}>`;
+        return openViewer(f.name, el);
+      }
+      openViewer(f.name, `<div class="doc"><h3>${esc(f.name)}</h3>${f.summary ? `<p><b>Résumé</b>\n${esc(f.summary)}</p>` : ''}<p>${esc((f.content || '').slice(0, 20000))}</p></div>`,
+        /^https?:/.test(f.origin || '') ? f.origin : '');
+    } catch (e) { toast('Affichage impossible : ' + e.message, 'error'); }
+  }
+}
+function closeOverlays() {
+  $('#viewer').classList.add('hidden');
+  $('#viewer-body').innerHTML = '';
+  $('#sheet').classList.add('hidden');
+  while (blobs.length) URL.revokeObjectURL(blobs.pop());
+}
+// bouton Retour d'Android : ferme l'onglet ou les réglages au lieu de quitter l'appli
+window.addEventListener('popstate', () => {
+  if (!$('#viewer').classList.contains('hidden') || !$('#sheet').classList.contains('hidden')) closeOverlays();
+});
+$$('[data-close]').forEach((b) => (b.onclick = () => history.back()));
+$('#sheet').onclick = (e) => { if (e.target.id === 'sheet') history.back(); };
+
+// ---------------------------------------------------------------- réglages et mise à jour
+function paintToggles() {
+  $('#speak-toggle').innerHTML = icon(speak ? 'speaker' : 'mute');
+  $('#speak-toggle').classList.toggle('on', speak);
+}
+$('#speak-toggle').onclick = () => { speak = !speak; store.set('speak', speak); paintToggles(); if (!speak) stopSpeaking(); toast(speak ? 'Voix activée' : 'Voix coupée', '', 1500); };
+$('#new-conv').onclick = () => { convId = null; store.del('conv'); msgs.innerHTML = ''; add('assistant', 'Nouvelle conversation. Je vous écoute.'); $('#orb-wrap').classList.remove('small'); };
+$('#menu-btn').onclick = () => {
+  $('#set-server').textContent = server;
+  $('#set-speak').checked = speak;
+  $('#set-loop').checked = loopMode;
+  $('#set-autolisten').checked = store.get('autolisten', false);
+  $('#set-version').textContent = `Application ${APP.version}` + (status ? ` · serveur ${status.version}` : '');
+  $('#sheet').classList.remove('hidden');
+  history.pushState({ overlay: 'sheet' }, '');
+};
+$('#set-speak').onchange = (e) => { speak = e.target.checked; store.set('speak', speak); paintToggles(); };
+$('#set-loop').onchange = (e) => { loopMode = e.target.checked; store.set('loop', loopMode); };
+$('#set-autolisten').onchange = (e) => store.set('autolisten', e.target.checked);
+$('#set-logout').onclick = () => { if (confirm('Déconnecter ce téléphone du serveur Jarvis ?')) { history.back(); logout(); } };
+$('#set-update').onclick = () => checkUpdate(true);
+
+async function checkUpdate(manual = false) {
+  try {
+    const r = await api('/api/mobile/latest', { auth: false, timeout: 8000 });
+    const bar = $('#update-bar');
+    if (r.available && r.code > APP.code) {
+      bar.innerHTML = `<span>Nouvelle version ${esc(r.version)} disponible</span><button class="btn primary" id="upd-go">Installer</button>`;
+      bar.classList.remove('hidden');
+      $('#upd-go').onclick = () => openExternal(server + '/download/jarvis.apk');
+      if (manual) history.back();
+    } else if (manual) toast('L’application est à jour.');
+  } catch (e) { if (manual) toast(e.message, 'error'); }
+}
+
+// ---------------------------------------------------------------- composeur
+const autoGrow = () => {
+  const t = $('#input');
+  t.style.height = '46px';
+  const h = Math.max(46, t.scrollHeight + 2);
+  t.style.height = Math.min(120, h) + 'px';
+  t.classList.toggle('scroll', h > 120);
+};
+function updateButtons() {
+  const has = $('#input').value.trim() || pending.length;
+  $('#send').classList.toggle('hidden', !has);
+  $('#mic').classList.toggle('hidden', !!has);
+}
+$('#input').addEventListener('input', () => { autoGrow(); updateButtons(); });
+$('#composer').onsubmit = (e) => { e.preventDefault(); send($('#input').value); };
+$('#mic').onclick = () => { ctx(); listen(); };
+$('#orb').onclick = () => { ctx(); if (current) stopSpeaking(); else listen(); };
+$('#attach').onclick = () => $('#file-input').click();
+$('#file-input').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
+document.addEventListener('visibilitychange', () => { if (document.hidden && rec) rec.stop(); });
+
+// ---------------------------------------------------------------- démarrage
+async function startMain() {
+  $('#pair').classList.add('hidden');
+  $('#main').classList.remove('hidden');
+  if (!orb && window.JarvisOrb) orb = new JarvisOrb($('#orb'));
+  setState('thinking', 'connexion');
+  try {
+    status = await api('/api/status', { timeout: 10000 });
+    $('#brand-name').textContent = (status.assistant_name || 'Jarvis').toUpperCase();
+    setState('idle', 'en veille');
+  } catch (e) {
+    if (!token) return;
+    setState('error', 'hors ligne');
+    toast(e.message, 'error', 5000);
+  }
+  await loadHistory();
+  checkUpdate();
+  if (status && store.get('autolisten', false)) setTimeout(listen, 400);
+}
+
+$('#mic').innerHTML = icon('mic');
+$('#send').innerHTML = icon('send');
+$('#attach').innerHTML = icon('clip');
+$('#new-conv').innerHTML = icon('plus');
+$('#menu-btn').innerHTML = icon('menu');
+$('#viewer-ext').innerHTML = icon('ext');
+paintToggles();
+if (server && token) startMain(); else showPair();

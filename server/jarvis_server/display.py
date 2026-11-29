@@ -39,7 +39,7 @@ TOOLS = [
                       "description": "current = l'onglet affiché (défaut), all = tous"}}, "required": []}}},
 ]
 TOOL_NAMES = {t["function"]["name"] for t in TOOLS}
-SOURCES = ("client",)              # seul le logiciel PC sait afficher des onglets
+SOURCES = ("client", "mobile")    # le logiciel PC et l'appli Android savent afficher des onglets
 
 
 def available(source: str | None) -> bool:

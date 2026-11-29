@@ -1,0 +1,15 @@
+{
+  "appId": "io.github.jsprpg.jarvis",
+  "appName": "Jarvis",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "adjustMarginsForEdgeToEdge": "force",
+    "backgroundColor": "#060a12",
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

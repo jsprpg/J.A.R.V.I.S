@@ -48,6 +48,7 @@ const ICONS = {
   slides: '<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M2 4h20M12 16v5M8 21l4-5 4 5"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
 };
 const icon = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.plug}</svg>`;
@@ -63,6 +64,7 @@ const NAV = [
   ['history', 'Historique', 'history'],
   ['memory', 'Mémoire', 'memory'],
   ['clients', 'Client PC', 'pc'],
+  ['mobile', 'Appli mobile', 'phone'],
   ['journal', 'Journal', 'log'],
   ['settings', 'Paramètres', 'settings'],
   ['updates', 'Mises à jour', 'update'],
@@ -72,7 +74,7 @@ const SOURCE_LABELS = {
   client: 'Client PC', panel: 'Panel web', api: 'API', report: 'Rapports', email: 'E-mail', discord: 'Discord',
   whatsapp: 'WhatsApp', instagram: 'Instagram', messenger: 'Messenger', telegram: 'Telegram', slack: 'Slack',
   webhook: 'Webhook', system: 'Système', mail_report: 'Rapport des e-mails', analyse: 'Analyses d’e-mails',
-  files: 'Lecture de fichiers',
+  files: 'Lecture de fichiers', mobile: 'Appli mobile',
 };
 
 // ---------------------------------------------------------------- API
@@ -1447,6 +1449,63 @@ VIEWS.clients = async (root) => {
     });
   };
   $$('[data-revoke]').forEach((b) => (b.onclick = () => { if (confirm('Révoquer ce jeton ? Le PC associé sera déconnecté.')) guard(b, async () => { await api('/api/tokens/' + b.dataset.revoke, { method: 'DELETE' }); route(); }); }));
+};
+
+// ---------------------------------------------------------------- appli mobile (Android)
+const loadQR = () => window.qrcode ? Promise.resolve() : new Promise((res, rej) => {
+  const s = document.createElement('script');
+  s.src = '/assets/qrcode.js'; s.onload = res; s.onerror = () => rej(new Error('QR code indisponible'));
+  document.head.appendChild(s);
+});
+const qrSvg = (text) => { const q = window.qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 5, margin: 3, scalable: true }); };
+
+VIEWS.mobile = async (root) => {
+  const [info, tokens] = await Promise.all([api('/api/mobile/info'), api('/api/tokens')]);
+  await loadQR().catch(() => {});
+  const apk = info.apk;
+  const base = info.urls[0] || location.origin;
+  const apkUrl = base + '/download/jarvis.apk';
+  const phones = tokens.filter((t) => t.name.startsWith('Téléphone'));
+  root.innerHTML = head('Appli mobile', 'Jarvis sur votre téléphone Android : chat, voix, photos et fichiers, avec la boule animée.') + `
+    ${info.local_only ? `<div class="card" style="border-color:rgba(245,158,11,.5)"><b>Le serveur n’écoute que sur cette machine (127.0.0.1).</b> <span class="muted">Un téléphone ne peut pas le joindre : relancez-le avec <code>--host 0.0.0.0</code> (réglage par défaut des installations), ou passez par une adresse publique HTTPS.</span></div>` : ''}
+    <div class="grid g2">
+      <div class="card"><h2>1. Installer l’application</h2>
+        ${apk.available ? `<div class="row" style="align-items:flex-start;gap:18px;margin-top:10px">
+            <div class="qr-box">${window.qrcode ? qrSvg(apkUrl) : ''}</div>
+            <div style="flex:1"><p>Scannez ce QR code avec l’appareil photo du téléphone, ou ouvrez :</p>
+              <p><code data-copy="${esc(apkUrl)}" style="cursor:pointer;word-break:break-all">${esc(apkUrl)}</code></p>
+              <p class="small muted">Version ${esc(apk.version)} · ${fsize(apk.size)}. Android demande d’autoriser l’installation depuis le navigateur (« sources inconnues ») : c’est normal pour une appli hors Play Store.</p>
+              <a class="btn" href="/download/jarvis.apk">${icon('download')}Télécharger l’APK</a></div></div>`
+          : '<p class="muted">Aucune APK sur ce serveur. Compilez-la sur le PC de développement avec <code>mobile\\build.ps1</code>.</p>'}
+      </div>
+      <div class="card"><h2>2. Connecter le téléphone</h2>
+        <p class="muted" style="margin-top:8px">Dans l’application, saisissez l’adresse du serveur puis le code ci-dessous. Le code sert une seule fois et expire au bout de 10 minutes.</p>
+        <div id="pair-box" style="margin-top:12px"><button class="btn primary" id="pair-new">${icon('phone')}Générer un code</button></div>
+        <p class="small muted" style="margin-top:12px">Adresses de ce serveur : ${info.urls.length ? info.urls.map((u) => `<code data-copy="${esc(u)}" style="cursor:pointer">${esc(u)}</code>`).join(' · ') : '<i>aucune adresse réseau détectée</i>'}<br>Le téléphone doit être sur le même réseau (Wi-Fi), ou utiliser l’adresse publique.</p>
+      </div>
+    </div>
+    <div class="card"><div class="card-head"><h2>Téléphones connectés</h2></div>
+      ${phones.length ? `<table><thead><tr><th>Appareil</th><th>Connecté le</th><th></th></tr></thead><tbody>${phones.map((t) => `<tr><td><b>${esc(t.name.replace(/^Téléphone · /, ''))}</b></td><td class="mono small">${esc(t.created.replace('T', ' '))}</td><td style="text-align:right"><button class="btn sm danger" data-revoke="${t.id}">Déconnecter</button></td></tr>`).join('')}</tbody></table>` : '<div class="list-empty">Aucun téléphone connecté.</div>'}
+    </div>`;
+  $$('[data-copy]', root).forEach((c) => (c.onclick = () => { navigator.clipboard?.writeText(c.dataset.copy); toast('Copié'); }));
+  let timer = 0;
+  const newCode = (e) => guard(e?.currentTarget, async () => {
+    const r = await api('/api/mobile/pair-code', { method: 'POST' });
+    const until = Date.now() + r.expires_in * 1000;
+    $('#pair-box').innerHTML = `<div class="pair-code">${r.code.slice(0, 3)} ${r.code.slice(3)}</div><p class="small muted" id="pair-left"></p><button class="btn ghost sm" id="pair-again">Nouveau code</button>`;
+    const tick = () => {
+      const left = Math.max(0, Math.round((until - Date.now()) / 1000));
+      const el = $('#pair-left');
+      if (!el) return clearInterval(timer);
+      el.textContent = left ? `expire dans ${Math.floor(left / 60)} min ${String(left % 60).padStart(2, '0')}` : 'expiré';
+      if (!left) clearInterval(timer);
+    };
+    clearInterval(timer); tick(); timer = setInterval(tick, 1000);
+    $('#pair-again').onclick = newCode;
+  });
+  $('#pair-new').onclick = newCode;
+  $$('[data-revoke]', root).forEach((b) => (b.onclick = () => { if (confirm('Déconnecter ce téléphone ? Il devra être appairé à nouveau.')) guard(b, async () => { await api('/api/tokens/' + b.dataset.revoke, { method: 'DELETE' }); VIEWS.mobile(root); }); }));
+  return () => clearInterval(timer);
 };
 
 // ---------------------------------------------------------------- journal

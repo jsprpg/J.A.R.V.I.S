@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -26,6 +27,7 @@ from . import clientlink
 from . import hardware
 from . import updater
 from . import websearch
+from . import mobile
 from .reports import generate_report, scheduler
 
 WEB_DIR = BASE_DIR / "web"
@@ -53,6 +55,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="J.A.R.V.I.S", version=__version__, lifespan=lifespan,
               docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
 Auth = Depends(auth.require_auth)
+# Appli Android (Capacitor) : page servie depuis http://localhost, authentifiée par jeton (jamais par cookie)
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"^(https?|capacitor)://localhost(:\d{2,5})?$",
+                   allow_credentials=False, allow_methods=["GET", "POST", "PUT", "DELETE"],
+                   allow_headers=["Authorization", "Content-Type"])
 
 
 @app.middleware("http")
@@ -214,7 +220,7 @@ async def chat(body: ChatIn, who: str = Auth):
     if not message:
         raise HTTPException(400, "Message vide")
     source = body.source or ("panel" if who == "panel" else "client")
-    source = source if source in ("panel", "client", "api") else "api"
+    source = source if source in ("panel", "client", "mobile", "api") else "api"
     try:
         if body.client_tools and source == "client":
             # le logiciel PC exécute certains outils : réponse en plusieurs allers-retours (/api/chat/continue)
@@ -774,6 +780,50 @@ async def cancel_job(job_id: str, who: str = Auth):
 @app.get("/api/events")
 async def events(limit: int = 200, who: str = Auth):
     return db.events(min(limit, 1000))
+
+
+# ----- application mobile (Android) ------------------------------------------------------------------------
+class PairIn(BaseModel):
+    code: str
+    device: str = ""
+
+
+@app.post("/api/mobile/pair-code")
+async def mobile_pair_code(request: Request, who: str = Auth):
+    _panel_only(who)
+    return {**mobile.new_code(), **mobile.server_urls(str(request.base_url))}
+
+
+@app.get("/api/mobile/info")
+async def mobile_info(request: Request, who: str = Auth):
+    return {"apk": mobile.apk_info(), **mobile.server_urls(str(request.base_url))}
+
+
+@app.post("/api/mobile/pair")
+async def mobile_pair(body: PairIn):
+    """Le téléphone échange le code affiché dans le panel contre un jeton d'accès personnel."""
+    if not mobile.check_code(body.code):
+        db.log("auth", "Code d'appairage mobile refusé", "warning")
+        await asyncio.sleep(1)
+        raise HTTPException(401, "Code incorrect ou expiré : générez-en un nouveau dans le panel (page Appli mobile).")
+    device = " ".join(body.device.split())[:40] or "Android"
+    name = f"Téléphone · {device}"
+    token = auth.create_api_token(name)
+    db.log("auth", f"Appli mobile appairée : {name}")
+    return {"token": token, "assistant_name": config.data["assistant_name"], "version": __version__}
+
+
+@app.get("/api/mobile/latest")
+async def mobile_latest():
+    """Version de l'APK proposée par ce serveur (publique : l'APK ne contient aucun secret)."""
+    return mobile.apk_info()
+
+
+@app.get("/download/jarvis.apk")
+async def download_apk():
+    if not mobile.APK.exists():
+        raise HTTPException(404, "Aucune APK sur ce serveur (compilez-la avec mobile/build.ps1).")
+    return FileResponse(mobile.APK, media_type="application/vnd.android.package-archive", filename="Jarvis.apk")
 
 
 # ----- recherche web ---------------------------------------------------------------------------------------

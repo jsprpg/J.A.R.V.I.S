@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#060a12">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src http: https:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com">
+  <title>Jarvis</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Appairage : adresse du serveur + code à 6 chiffres affiché dans le panel -->
+  <section id="pair" class="screen hidden">
+    <div class="pair-inner">
+      <canvas id="pair-orb" class="pair-orb"></canvas>
+      <h1>J.A.R.V.I.S</h1>
+      <p class="muted">Connectez l’application à votre serveur Jarvis.</p>
+      <form id="pair-form" autocomplete="off">
+        <label>Adresse du serveur
+          <input id="pair-url" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20:8765 ou https://jarvis.mondomaine.fr" required>
+        </label>
+        <label>Code d’appairage
+          <input id="pair-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" placeholder="123 456" required>
+        </label>
+        <button class="btn primary big" type="submit">Connecter</button>
+        <p class="error" id="pair-error"></p>
+      </form>
+      <p class="help">Le code se crée dans le panel web de Jarvis, page <b>Appli mobile</b> → <b>Générer un code</b>. Il sert une seule fois.</p>
+      <details class="help"><summary>J’ai déjà un jeton d’accès</summary>
+        <input id="pair-token" autocapitalize="off" spellcheck="false" placeholder="jrv_…">
+        <button class="btn" id="pair-token-go" type="button">Utiliser ce jeton</button>
+      </details>
+    </div>
+  </section>
+
+  <!-- Conversation -->
+  <section id="main" class="screen hidden">
+    <header class="top">
+      <div class="brand"><span class="dot" id="conn-dot"></span><span id="brand-name">J.A.R.V.I.S</span></div>
+      <button class="icon-btn" id="speak-toggle" aria-label="Voix"></button>
+      <button class="icon-btn" id="new-conv" aria-label="Nouvelle conversation"></button>
+      <button class="icon-btn" id="menu-btn" aria-label="Réglages"></button>
+    </header>
+    <div class="update-bar hidden" id="update-bar"></div>
+    <div class="orb-wrap" id="orb-wrap"><canvas id="orb"></canvas><div class="orb-status" id="orb-status">en veille</div></div>
+    <div class="messages" id="messages"></div>
+    <div class="attach-bar hidden" id="attach-bar"></div>
+    <form class="composer" id="composer">
+      <button type="button" class="icon-btn" id="attach" aria-label="Joindre un fichier ou une photo"></button>
+      <input type="file" id="file-input" multiple hidden>
+      <textarea id="input" rows="1" placeholder="Demandez quelque chose…" enterkeyhint="send"></textarea>
+      <button type="button" class="round-btn" id="mic" aria-label="Parler"></button>
+      <button type="submit" class="round-btn hidden" id="send" aria-label="Envoyer"></button>
+    </form>
+  </section>
+
+  <!-- Réglages -->
+  <div class="sheet hidden" id="sheet">
+    <div class="sheet-box">
+      <div class="sheet-head"><h2>Réglages</h2><button class="icon-btn" data-close aria-label="Fermer">✕</button></div>
+      <div class="set-row"><div><b>Serveur</b><small id="set-server"></small></div></div>
+      <label class="set-row"><div><b>Réponses à voix haute</b><small>Jarvis lit ses réponses</small></div><input type="checkbox" id="set-speak"></label>
+      <label class="set-row"><div><b>Mode conversation</b><small>Après chaque réponse, Jarvis vous écoute à nouveau</small></div><input type="checkbox" id="set-loop"></label>
+      <label class="set-row"><div><b>Écouter au lancement</b><small>Le micro s’ouvre dès l’ouverture de l’appli</small></div><input type="checkbox" id="set-autolisten"></label>
+      <div class="set-row"><div><b>Version</b><small id="set-version"></small></div><button class="btn" id="set-update">Vérifier</button></div>
+      <button class="btn danger big" id="set-logout">Déconnecter ce téléphone</button>
+    </div>
+  </div>
+
+  <!-- Onglet d'affichage : documents, images, vidéos, YouTube -->
+  <div class="viewer hidden" id="viewer">
+    <div class="viewer-head"><b id="viewer-title"></b><button class="icon-btn" id="viewer-ext" aria-label="Ouvrir dans le navigateur"></button><button class="icon-btn" data-close aria-label="Fermer">✕</button></div>
+    <div class="viewer-body" id="viewer-body"></div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+  <script src="version.js"></script>
+  <script src="orb.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
