@@ -1,0 +1,168 @@
+"""Configuration persistante de Jarvis (data/config.json)."""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import secrets
+import threading
+from pathlib import Path
+from typing import Any
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = Path(os.environ.get("JARVIS_DATA", BASE_DIR.parent / "data")).resolve()
+CONFIG_PATH = DATA_DIR / "config.json"
+
+DEFAULT_SYSTEM_PROMPT = (
+    "Tu es {name}, un assistant IA personnel inspiré de J.A.R.V.I.S. "
+    "Tu réponds en {language_name}, de façon concise, précise et avec une pointe d'élégance britannique. "
+    "Tes réponses peuvent être lues à voix haute : évite le markdown, les listes longues et les émojis "
+    "sauf si on te le demande. Quand une action nécessite un outil (envoyer un message, lire des e-mails, "
+    "domotique, statistiques), utilise l'outil approprié plutôt que d'inventer un résultat."
+)
+
+DEFAULTS: dict[str, Any] = {
+    "assistant_name": "Jarvis",
+    "language": "fr",
+    "host": "0.0.0.0",
+    "port": 8765,
+    "panel_enabled": True,
+    "public_url": "",
+    "oauth_apps": {},
+    "ollama_url": "http://127.0.0.1:11434",
+    "model": "llama3.1:8b",
+    "system_prompt": DEFAULT_SYSTEM_PROMPT,
+    "keep_alive": "10m",
+    "think": None,
+    "tools_enabled": True,
+    "history_turns": 10,
+    "options": {
+        "temperature": 0.7,
+        "top_p": 0.9,
+        "num_ctx": 8192,
+        "repeat_penalty": 1.1,
+    },
+    "stt": {
+        "enabled": True,
+        "model": "small",
+        "device": "auto",
+        "compute_type": "int8",
+    },
+    "tts": {
+        "enabled": True,
+        "voice": "piper:fr_FR-siwis-medium",
+        "fallback_voice": "piper:fr_FR-siwis-medium",
+        "rate": 1.0,
+        "pitch": 0,
+    },
+    "reports": {
+        "enabled": True,
+        "hour": 23,
+        "minute": 55,
+        "llm_summary": True,
+        "send_to": [],
+        "last_auto": "",
+    },
+    "mail_digest": {
+        "enabled": True,
+        "hour": 2,
+        "minute": 0,
+        "poll_minutes": 2,
+        "send": True,
+        "send_to": None,          # None = chaque boîte reçoit son propre rapport
+        "accounts": [],           # vide = toutes les boîtes connectées
+        "last_sent": "",
+    },
+    "files": {
+        "vision_model": "",           # vide = modèle de conversation s'il voit les images, sinon le plus léger
+        "embed_model": "nomic-embed-text",
+        "max_upload_mb": 2000,
+        "max_url_mb": 300,
+        "max_media_minutes": 180,
+        "video_frames": 12,           # images clés analysées par vidéo (0 = transcription seule)
+        "max_ocr_pages": 40,          # pages scannées lues par le modèle de vision
+        "max_sheet_rows": 5000,
+        "keep_originals_mb": 200,     # au-delà, l'original est supprimé après lecture (le contenu reste)
+        "transcribe_language": "",    # vide = détection automatique de la langue
+        "url_wait_seconds": 150,
+        "allow_private_urls": False,
+        "folders": [],                # dossiers du serveur que Jarvis peut lire (vide = aucun)
+    },
+    "auth": {
+        "password_hash": "",
+        "secret": "",
+        "api_tokens": [],
+    },
+    "integrations": [],
+}
+
+LANGUAGE_NAMES = {"fr": "français", "en": "English", "es": "español", "de": "Deutsch", "it": "italiano"}
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+class Config:
+    """Accès thread-safe à la configuration JSON."""
+
+    def __init__(self, path: Path = CONFIG_PATH):
+        self.path = path
+        self._lock = threading.RLock()
+        self._data: dict[str, Any] = {}
+        self.load()
+
+    def load(self) -> None:
+        with self._lock:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            raw: dict[str, Any] = {}
+            if self.path.exists():
+                raw = json.loads(self.path.read_text(encoding="utf-8") or "{}")
+            self._data = _deep_merge(DEFAULTS, raw)
+            if not self._data["auth"]["secret"]:
+                self._data["auth"]["secret"] = secrets.token_hex(32)
+                self.save()
+
+    def save(self) -> None:
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._data, indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, self.path)
+            try:
+                os.chmod(self.path, 0o600)
+            except OSError:
+                pass
+
+    @property
+    def data(self) -> dict[str, Any]:
+        return self._data
+
+    def get(self, key: str, default: Any = None) -> Any:
+        with self._lock:
+            return copy.deepcopy(self._data.get(key, default))
+
+    def update(self, patch: dict[str, Any]) -> None:
+        with self._lock:
+            self._data = _deep_merge(self._data, patch)
+            self.save()
+
+    def set(self, key: str, value: Any) -> None:
+        with self._lock:
+            self._data[key] = value
+            self.save()
+
+    def system_prompt(self) -> str:
+        lang = self._data.get("language", "fr")
+        return self._data.get("system_prompt", DEFAULT_SYSTEM_PROMPT).replace(
+            "{name}", self._data.get("assistant_name", "Jarvis")
+        ).replace("{language_name}", LANGUAGE_NAMES.get(lang, lang))
+
+
+config = Config()

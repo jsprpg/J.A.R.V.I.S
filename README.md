@@ -1,0 +1,432 @@
+# J.A.R.V.I.S — assistant IA 100 % local
+
+Jarvis est un assistant personnel qui tourne **sur votre serveur** avec **Ollama** :
+aucune donnée n'est envoyée à un service d'IA externe.
+
+| Composant | Rôle |
+|---|---|
+| **Serveur** (`server/`) | API, cerveau (Ollama + appel d'outils), mémoire, reconnaissance vocale (Whisper), synthèse vocale (Piper), intégrations, rapports journaliers, compteur de tokens |
+| **Panel web** | Tableau de bord, chat vocal avec la boule animée, **configurateur de modèles Ollama**, intégrations, rapports, historique, mémoire, jetons des PC |
+| **Client PC** (`client/` → `Jarvis.exe`) | Écoute « **Hey Jarvis** », enregistre la demande, affiche la **boule animée** qui réagit quand vous parlez et quand Jarvis répond |
+
+```
+ ┌──────────────── PC Windows ────────────────┐          ┌──────────────────── Serveur ─────────────────────┐
+ │  Jarvis.exe                                │  HTTP    │  jarvis_server (FastAPI)                          │
+ │  micro → openWakeWord « Hey Jarvis »       │ ───────► │  /api/stt   Whisper  ─┐                           │
+ │        → détection de fin de parole (VAD)  │          │  /api/chat  Ollama ◄──┴─ outils : e-mail, Discord, │
+ │  boule animée ◄── niveau audio             │ ◄─────── │             WhatsApp, Instagram, Telegram, Slack,  │
+ │  haut-parleur ◄── voix (Edge/Kokoro/Piper) │  /api/tts│             Messenger, Home Assistant, webhooks    │
+ └────────────────────────────────────────────┘          │  SQLite : tokens, conversations, rapports        │
+                                                         │  Panel web  http://serveur:8765                  │
+                                                         └──────────────────────────────────────────────────┘
+```
+
+---
+
+## 1. Installer le serveur — une seule commande
+
+### Linux (Debian, Ubuntu, Fedora, Arch, Raspberry Pi OS)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/VOTRE-COMPTE/jarvis/main/install.sh | sudo bash
+```
+
+> Remplacez `VOTRE-COMPTE/jarvis` par l'emplacement de votre dépôt (variable `REPO_URL` en haut de `install.sh`).
+> Depuis un clone : `sudo ./install.sh`.
+
+L'installeur :
+
+1. installe les paquets système, **Ollama** et un environnement Python isolé ;
+2. affiche un **menu de choix** :
+   - **panel** : panel web complet *ou* API seule ;
+   - **modèle Ollama** : liste avec la RAM nécessaire, recommandation selon votre machine (★), ou n'importe quel modèle de la bibliothèque Ollama ;
+   - **port**, **voix** (Whisper + Piper) et taille du modèle Whisper ;
+   - **mot de passe** du panel ;
+3. télécharge le modèle, crée le service `systemd` (ou un lancement en arrière-plan dans un conteneur ou sous WSL), ouvre le port dans le pare-feu ;
+4. affiche l'adresse du panel et **le jeton à saisir dans le client PC**.
+
+Installation sans questions :
+
+```bash
+curl -fsSL …/install.sh | sudo bash -s -- --yes --model qwen2.5:7b --port 8765 --password 'MonMotDePasse' --panel on --voice on
+```
+
+Options : `--model`, `--port`, `--password`, `--panel on|off`, `--voice on|off`, `--whisper small`,
+`--ollama-url http://gpu-box:11434` (Ollama sur une autre machine), `--dir /opt/jarvis`, `--yes`.
+
+### Windows (serveur sur un PC Windows)
+
+```powershell
+irm https://raw.githubusercontent.com/VOTRE-COMPTE/jarvis/main/install.ps1 | iex
+```
+
+Le menu est le même. Python et Ollama sont installés via `winget` s'ils manquent, et Jarvis démarre
+automatiquement à l'ouverture de session.
+
+### Commande d'administration (Linux)
+
+```
+jarvis status | start | stop | restart | logs
+jarvis token "PC du salon"      # nouveau jeton pour un client PC
+jarvis passwd                   # changer le mot de passe du panel
+jarvis model qwen2.5:14b        # télécharger et activer un autre modèle
+jarvis update | uninstall
+```
+
+---
+
+## 2. Le panel web
+
+`http://IP-DU-SERVEUR:8765`
+
+- **Tableau de bord** : tokens consommés aujourd'hui (entrée et sortie), comparaison avec la veille, cumul, graphique sur 7, 14, 30 ou 90 jours (avec vue tableau), répartition par source et par modèle.
+- **Rapport des e-mails** : le courrier trié par Jarvis (importants, à lire, indésirables, arnaques suspectées, réponses proposées), toujours prêt (voir ci-dessous).
+- **Parler à Jarvis** : chat texte et vocal avec la boule animée (micro du navigateur, HTTPS requis hors `localhost`). Le trombone, le glisser-déposer ou le copier-coller joignent un fichier ; un lien collé est lu automatiquement.
+- **Fichiers & vidéos** : tout ce que Jarvis a lu (documents, images, audio, vidéos, liens), avec résumé, contenu extrait et bouton « Demander » (voir ci-dessous).
+- **Modèles IA (configurateur Ollama)** :
+  - choix du modèle actif ;
+  - téléchargement avec barre de progression ;
+  - suppression et fiche technique (contexte, capacités) ;
+  - réglages : température, top_p, `num_ctx`, `keep_alive`, mode réflexion, mémoire de conversation, outils ;
+  - personnalité (prompt système) ;
+  - création de **modèles personnalisés** (équivalent d'un Modelfile).
+- **Intégrations** : ajout, test, activation et désactivation des comptes (voir ci-dessous).
+- **Rapports** : planification (heure, résumé IA, envoi par e-mail, Discord, Telegram, etc.), génération manuelle, export Markdown.
+- **Historique**, **Mémoire** (« Jarvis, souviens-toi que… »), **Client PC** (jetons, téléchargement de l'exe), **Journal**, **Paramètres** (nom, langue, URL d'Ollama, Whisper, choix de la voix avec écoute, vitesse, hauteur, mot de passe).
+
+---
+
+## 3. Client PC — `Jarvis.exe`
+
+### Compiler l'exécutable
+
+Sur un PC Windows avec Python 3.10 ou plus :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File client\build.ps1            # → client\dist\Jarvis.exe
+powershell -ExecutionPolicy Bypass -File client\build.ps1 -Publish   # + copie dans server\data\downloads
+```
+
+Avec `-Publish`, le bouton **Télécharger Jarvis.exe** apparaît dans le panel (page Client PC). Sur un serveur
+Linux, copiez l'exe dans `/var/lib/jarvis/downloads/`.
+
+### Utilisation
+
+1. Lancez `Jarvis.exe`. Au premier démarrage, renseignez l'**adresse du serveur** et le **jeton** (panel → Client PC).
+2. Dites **« Hey Jarvis »** : un signal sonore retentit et la boule passe au cyan.
+3. Faites votre demande. Jarvis détecte la fin de votre phrase, la boule devient violette pendant la réflexion,
+   puis orange quand il répond à voix haute. Elle **pulse au rythme de votre voix et de la sienne**.
+4. En **mode conversation**, Jarvis réécoute quelques secondes après sa réponse, sans qu'il faille redire « Hey Jarvis ».
+
+Vous pouvez aussi cliquer sur la boule (ou appuyer sur Espace) pour parler sans le mot d'activation, cliquer pendant
+qu'il parle pour l'interrompre, ou taper une demande au clavier.
+
+Réglages (⚙) : sensibilité du mot d'activation, choix du micro, voix (Piper sur le serveur ou voix Windows hors
+ligne), signal sonore, toujours au premier plan.
+
+| État de la boule | Couleur |
+|---|---|
+| En veille | bleu, respiration lente |
+| Réveil / écoute | cyan, réagit à votre voix |
+| Réflexion | violet, rotation rapide |
+| Parle | orange, pulse avec la voix |
+| Erreur | rouge |
+
+### Onglets : documents, vidéos, pages web
+
+Jarvis peut **afficher** des choses dans des onglets du logiciel. La fenêtre s'élargit, Jarvis reste à gauche et les onglets s'ouvrent à droite :
+
+- « **Mets-moi** la bande-annonce de Dune sur YouTube », « **montre-moi** le tableur des ventes », « **ouvre** wikipedia.org/wiki/Vannes », « ouvre la vidéo à 1:25 », « **ferme** les onglets ». Jarvis cherche lui-même la vidéo sur YouTube si besoin.
+- **Vous-même** : glissez un fichier sur la zone des onglets, utilisez le bouton **＋** (Ctrl+O : adresse web, fichier du PC ou demande libre), cliquez sur une pièce jointe, sur un lien d'un message ou sur le bouton ▸ qui suit une réponse de Jarvis. Un fichier glissé sur la colonne de gauche est **joint** au prochain message, pas affiché.
+
+| Contenu | Affichage |
+|---|---|
+| PDF | visionneuse intégrée (pages, zoom, recherche, impression) |
+| Images | ajustées à la fenêtre ; un clic zoome à 100 % |
+| Vidéos et sons (mp4, webm, mov, mp3, wav, m4a, ogg, flac…) | lecteur avec avance rapide ; les formats non lisibles s'ouvrent avec le lecteur Windows |
+| YouTube, Vimeo, Dailymotion, TikTok | lecteur officiel du site, démarrage au moment demandé |
+| Pages web | dans l'onglet ; les sites qui l'interdisent (GitHub, Google…) s'ouvrent dans une fenêtre séparée |
+| Word, Excel, PowerPoint, texte, code | texte lu par Jarvis, avec titres, tableaux et numéros de page ; bouton « Ouvrir avec Windows » |
+
+Pour tout fichier lu, le bouton **Texte lu par Jarvis** montre son résumé et le contenu extrait. Pour une vidéo, c'est la transcription : un clic sur un horodatage y renvoie la vidéo. Les vidéos se mettent **en pause quand vous dites « Hey Jarvis »** ou quand il parle, puis reprennent. Ctrl+W ferme l'onglet et Ctrl+Tab passe au suivant.
+
+Sécurité : les fichiers passent par un petit serveur local, accessible seulement depuis ce PC (127.0.0.1) et protégé par une clé aléatoire. Il ne sert que des images, vidéos, sons, PDF, modèles 3D et du texte brut. Les pages web sont isolées dans l'onglet. Jarvis ne peut pas ouvrir d'adresse de votre réseau local, et « Ouvrir avec Windows » refuse les exécutables et les scripts.
+
+Les **modèles 3D** (glb, gltf, stl, obj, fbx, ply) s'affichent aussi dans un onglet. On les fait tourner à la souris, avec les boutons rotation automatique, fil de fer et fond clair, et leurs dimensions s'affichent.
+
+### Logiciels 3D : Blender
+
+Jarvis sait utiliser **Blender**, installé sur le PC du logiciel. Demandez-lui par exemple :
+
+- « Dans Blender, crée un bonhomme de neige avec un chapeau noir et montre-moi le rendu »
+- « Fais une table en bois avec quatre pieds noirs »
+- « Mets le nez sur la tête, rends l'écharpe plus grosse, refais le rendu »
+- « Fais un rendu de face en Cycles »
+- « Exporte en STL pour l'impression 3D »
+- « Enregistre le projet sous chalet »
+- « Importe ce modèle : C:\…\voiture.glb »
+
+Jarvis ouvre Blender (sa fenêtre reste visible : la scène se construit sous vos yeux) et pilote la scène de plusieurs façons :
+
+- il crée des objets (cube, sphère, cylindre, cône, pyramide, tore, plan, texte, lumières, caméra) avec leurs couleurs, matériaux (métal, verre, lumineux), arrondis, subdivisions, répétitions, symétries et découpes ;
+- il les pose au sol, les empile ou les colle à la surface d'un autre objet (« le nez sur la face de la tête ») ;
+- il fait le rendu (EEVEE rapide ou Cycles photoréaliste), avec un cadrage, une lumière et un ciel automatiques. **Jarvis regarde l'image** pour vérifier son travail, et le rendu s'ouvre dans un onglet ;
+- il exporte en glb, gltf, stl, obj, fbx, ply ou blend ; le modèle s'ouvre dans la visionneuse 3D ;
+- il enregistre et rouvre des projets.
+
+Tout est rangé dans `Documents\Jarvis 3D` (projets `.blend`, `Rendus`, `Exports`).
+
+- **Installation** : Blender est détecté automatiquement (version portable dans `%LOCALAPPDATA%\Programs\Blender`, installation dans `Program Files`, Steam ou PATH). Sinon, indiquez le chemin de `blender.exe` dans les réglages du logiciel (section *Logiciels 3D*).
+- **Fonctionnement** : le modèle tourne sur le serveur et Blender sur le PC. Quand Jarvis appelle un outil `blender_*`, le serveur le demande au logiciel PC (`/api/chat/continue`), qui l'exécute dans Blender via un pont local (127.0.0.1, clé aléatoire) et renvoie le résultat. Ces outils ne sont proposés qu'au logiciel PC, jamais au panel ni à l'API.
+- **Sécurité** : Blender s'ouvre sans exécuter les scripts contenus dans les fichiers `.blend`. L'option *Autoriser Jarvis à écrire du code Python dans Blender* est désactivée par défaut. Même activée, ce code n'a accès qu'à `bpy`, `bmesh`, `mathutils`, `math` et `random` : ni fichiers, ni système, ni réseau.
+- **Qualité** : elle dépend du modèle choisi. Un modèle de 12 milliards de paramètres construit des objets simples mais se trompe parfois de place ; corrigez-le en parlant (« mets les yeux sur la tête »). Un modèle plus grand donne de meilleures constructions.
+
+---
+
+## 4. Intégrations
+
+Chaque compte connecté donne de nouveaux **outils** au modèle (« Jarvis, lis mes mails non lus »,
+« envoie sur Discord… »). Vous pouvez connecter **plusieurs comptes du même type**.
+
+| Intégration | Ce que Jarvis peut faire | Réponses automatiques |
+|---|---|---|
+| **Compte Google** (connexion par fenêtre) | Gmail : non lus, recherche, lecture, envoi, marquer comme lu ; Agenda : événements, ajout d'événements | — |
+| **Compte Microsoft** (connexion par fenêtre) | Outlook, Hotmail, Microsoft 365 : mails et calendrier | — |
+| **Boîte mail** (IMAP/SMTP : OVH, Proton Bridge, etc.) | lister les non lus, rechercher, lire, envoyer | — |
+| **Discord** (votre compte + bot) | `/jarvis` et clic droit « Demander à Jarvis » ou « Répondre avec Jarvis » dans **tous vos MP, groupes et serveurs** ; envoyer dans un salon, envoyer un MP, lire un salon | MP et mentions |
+| **WhatsApp** (Cloud API Meta) | envoyer un message | messages reçus (webhook) |
+| **Instagram** (compte pro) | envoyer un MP, statistiques du profil | MP reçus (webhook) |
+| **Facebook Messenger** (Page) | envoyer un message | messages reçus (webhook) |
+| **Telegram** (bot) | envoyer un message | messages reçus (sans webhook) |
+| **Slack** (bot) | publier, lire un canal | mentions et MP (Events API) |
+| **Home Assistant** | lister les appareils, lire un état, piloter (lumières, volets…) | — |
+| **Webhook** (n8n, Zapier, Make, ntfy…) | déclencher une automatisation | requêtes entrantes avec secret |
+
+Le panel affiche la procédure de chaque service et l'URL de webhook à recopier
+(`https://votre-domaine/webhooks/<id>`). WhatsApp, Instagram, Messenger et Slack exigent une URL **HTTPS publique** :
+utilisez Caddy, Nginx + Let's Encrypt ou Cloudflare Tunnel.
+
+**Sécurité des réponses automatiques** : par défaut, les messages reçus de l'extérieur obtiennent une réponse
+**sans aucun outil**. Seuls les expéditeurs listés dans « Expéditeurs autorisés », avec l'option
+« Autoriser les outils » cochée, peuvent déclencher des actions. Cela empêche un inconnu de faire envoyer des
+e-mails par Jarvis. Les webhooks Meta et Slack sont vérifiés par signature quand l'App Secret ou le Signing Secret
+est renseigné.
+
+---
+
+### Connexion par fenêtre (Google, Microsoft)
+
+Pas de mot de passe à recopier : dans **Intégrations**, cliquez sur **Compte Google** ou **Compte Microsoft**.
+
+1. Une fenêtre s'ouvre sur la **vraie page de connexion** de Google ou de Microsoft. Vous vous connectez et vous acceptez les autorisations.
+2. La fenêtre se ferme toute seule et le compte apparaît dans le panel.
+3. Jarvis reçoit un **jeton d'accès** (OAuth 2.0 avec PKCE), renouvelé automatiquement. Il ne voit jamais votre mot de passe, et vous pouvez révoquer l'accès à tout moment depuis votre compte Google ou Microsoft.
+
+**Première fois uniquement** : il faut déclarer Jarvis auprès de Google ou Microsoft, ce qui est gratuit et prend environ 5 minutes. Le panel affiche la procédure pas à pas et l'**adresse de redirection** à copier, puis vous collez l'ID client et le secret. Ensuite, il suffit de cliquer sur « Se connecter ».
+
+Bon à savoir :
+
+- **Google** n'accepte que des adresses HTTPS ou `localhost`. Ouvrez donc le panel en `http://localhost:8765` sur le serveur, ou renseignez une **adresse publique HTTPS** dans Paramètres.
+- **Google en mode « Test »** demande de se reconnecter tous les 7 jours : c'est le rôle du bouton **Reconnecter**.
+- **Panel ouvert depuis un autre appareil que le serveur** : si la fenêtre affiche « site inaccessible » après la connexion, copiez son adresse et collez-la dans le panel. La connexion se termine quand même.
+- Jarvis demande confirmation avant d'envoyer un e-mail ou de créer un événement. Il traite le contenu des e-mails comme des données et n'obéit jamais aux instructions qu'ils contiennent.
+
+### Analyser des milliers d'e-mails (Gmail, 10 000 et plus)
+
+Demandez par exemple « Combien j'ai dépensé chez Amazon depuis un an ? », « Qui m'écrit le plus ? » ou « Quel est le plus gros budget que Pepper m'a demandé ? ». Jarvis utilise alors l'outil `google_analyze`.
+
+**Côté Google, les requêtes sont découpées :**
+
+- La liste des e-mails est paginée, par pages de 500 identifiants.
+- Chaque e-mail est ensuite lu en parallèle (métadonnées seulement).
+- Le débit est plafonné à 40 requêtes par seconde (réglable), pour rester sous le quota Gmail de 50 lectures par seconde.
+- En cas d'erreur 429 ou 5xx, la requête est relancée automatiquement avec une attente croissante.
+- Le jeton d'accès est renouvelé au besoin pendant la lecture.
+
+**Le cache local évite de tout relire :** un e-mail déjà lu n'est jamais redemandé à Google. La deuxième analyse ne télécharge que les nouveaux messages.
+
+**Côté IA, les chiffres sont calculés par le programme, pas par le modèle :**
+
+1. L'IA prépare un plan : quels champs extraire (montant, projet…), quel calcul faire et quels mots-clés utiliser pour présélectionner les e-mails.
+2. Elle extrait les faits par lots de 40 e-mails, en JSON strict (sorties structurées d'Ollama, température 0).
+3. **Python calcule le résultat exact** : total, maximum avec les ex aequo, minimum, moyenne, comptage, regroupements « par … ».
+4. L'IA rédige la réponse à partir de ces résultats.
+
+Les questions qualitatives (« de quoi parlent mes e-mails avec Paul ? ») sont traitées par extraction exhaustive puis synthèse.
+
+**Les longues analyses tournent en tâche de fond.** Si l'analyse dure plus de 25 secondes, Jarvis répond « analyse lancée ». La progression s'affiche dans le **tableau de bord**, avec le temps restant estimé et un bouton Annuler, et vous pouvez demander à Jarvis « où en est l'analyse ? ».
+
+**Durée indicative :**
+
+- La lecture prend environ 4 minutes pour 10 000 e-mails la première fois, puis elle est quasi instantanée grâce au cache.
+- L'analyse IA prend environ 15 secondes par lot de 40 e-mails pertinents avec un modèle de 12 milliards de paramètres sur CPU ou GPU moyen.
+- Ciblez avec un filtre Gmail (« depuis un an », « de Amazon »…) pour aller plus vite.
+
+### Rapport des e-mails (chaque nuit à 2 h, mis à jour à chaque e-mail)
+
+Dès qu'une boîte est connectée (Google, Microsoft ou IMAP), Jarvis trie votre courrier en continu, avec l'IA locale :
+
+- **Relève** toutes les 2 minutes : seuls les nouveaux e-mails sont lus, spam compris. Les envoyés, brouillons et la corbeille sont exclus.
+- **Tri de chaque e-mail** :
+  - catégorie : **important** (action ou réponse attendue, échéance, argent, administration, sécurité du compte…), **à lire** ou **indésirable** (publicité, newsletter, spam) ;
+  - **arnaque suspectée** : domaine qui imite une marque, demande de coordonnées bancaires… ;
+  - résumé d'une phrase.
+- **Réponses proposées** quand quelqu'un attend une réponse. Elles sont modifiables dans le panel. Le bouton « Créer le brouillon dans ma boîte » dépose la réponse en brouillon, dans la bonne conversation. **Rien n'est jamais envoyé sans vous.** Un brouillon ne prend jamais d'engagement à votre place (devis, paiement…).
+- **Résumé réécrit à chaque nouvel e-mail** : la page « Rapport des e-mails » et la carte du tableau de bord sont toujours à jour.
+- **À 2 h**, la journée écoulée (2 h → 2 h) est figée et **envoyée** :
+  - par défaut, à la boîte mail elle-même ;
+  - ou vers Discord, Telegram, etc. (réglable dans la page).
+  - Une nouvelle journée commence ensuite.
+  - Si le serveur était éteint à 2 h, le rapport part à son redémarrage, s'il a moins de 6 heures de retard.
+
+Vous pouvez aussi demander à Jarvis « résume mes mails », « des mails importants cette nuit ? » ou « est-ce que j'ai reçu des arnaques ? ».
+
+Les publicités de l'onglet Promotions de Gmail sont classées sans l'IA, pour ne pas occuper le modèle. Au-delà de 400 e-mails par jour, le surplus est classé par règles simples.
+
+### Fichiers, images, vidéos et liens
+
+Donnez un fichier à Jarvis de l'une de ces façons :
+
+- dans le panel, avec le trombone du chat, en le glissant dessus ou en le collant ;
+- depuis la page **Fichiers & vidéos** ;
+- dans le client PC, avec le trombone ou en glissant le fichier sur la fenêtre. Il est joint à votre prochaine question, écrite ou dite à voix haute.
+
+Jarvis lit le fichier en arrière-plan, le résume, puis répond à vos questions dessus. Il cite la page, la diapo ou le moment de la vidéo. Les questions suivantes de la même conversation s'appuient toujours sur ce fichier.
+
+| Type | Ce que Jarvis en tire |
+|------|-----------------------|
+| PDF | Le texte de chaque page. Les pages scannées sont lues par le modèle de vision (OCR). |
+| Word, OpenOffice, RTF, EPUB | Le texte, les titres et les tableaux. |
+| Excel, CSV, OpenOffice Calc | Chaque feuille, ligne par ligne, pour répondre aux questions sur les chiffres. |
+| PowerPoint, OpenOffice Impress | Chaque diapo, avec les notes de l'orateur. |
+| Texte, code, HTML, JSON, sous-titres | Le contenu brut. |
+| Images (photos, captures, scans) | Une description, plus le texte visible recopié. |
+| Audio (mp3, wav, m4a…) | Une transcription horodatée par Whisper. La langue est détectée automatiquement. |
+| Vidéos (mp4, mkv, mov, webm…) | La transcription de ce qui est dit, plus la description de 12 images clés : personnes, actions, texte à l'écran. |
+| Archive ZIP | La liste du contenu, plus les fichiers texte qu'elle contient. |
+| Liens | Les pages web et articles, les PDF en ligne, et les vidéos YouTube, Vimeo, TikTok, Dailymotion… Pour ces vidéos, Jarvis utilise les sous-titres quand ils existent, sinon la transcription, plus les images clés. |
+
+**Pour lire un lien**, collez-le simplement dans la conversation, par exemple « résume cette vidéo https://youtu.be/… ». Vous pouvez aussi le coller dans la page Fichiers & vidéos.
+
+**Modèles utilisés :**
+
+- **Vision** (images, scans, images des vidéos) : votre modèle de conversation s'il voit les images (gemma4, qwen3.5…), sinon le plus léger des modèles de vision installés. Sans modèle de vision, seuls le texte et le son sont lus.
+- **Recherche dans les longs documents** : `nomic-embed-text`, installé par l'installeur. Jarvis retrouve automatiquement les passages qui répondent à votre question.
+
+**Sécurité :**
+
+- Le contenu d'un fichier est traité comme une donnée : Jarvis n'obéit jamais aux instructions qu'il contient.
+- Les liens vers le réseau local (box, NAS, `localhost`…) sont refusés.
+- Jarvis ne lit aucun fichier de votre serveur, sauf dans les dossiers que vous autorisez explicitement (page Fichiers & vidéos → Réglages).
+
+Réglages disponibles :
+
+- nombre d'images analysées par vidéo ;
+- durée maximale des vidéos (3 h par défaut) ;
+- langue des transcriptions ;
+- taille maximale des envois ;
+- conservation des originaux : au-delà de 200 Mo, seul le contenu lu est gardé.
+
+### Discord sur votre compte
+
+Jarvis s'installe sur **votre profil Discord**. Il s'agit d'une application installée sur votre compte (« user-installed app »), la méthode officielle de Discord.
+
+1. Sur [discord.com/developers](https://discord.com/developers/applications), créez une application (New Application), puis copiez le jeton dans l'onglet **Bot** (Reset Token). Laissez **Public Bot désactivé** pour être le seul à pouvoir l'installer.
+2. Dans le panel, ouvrez **Intégrations**, choisissez **Discord**, collez le jeton et laissez l'option « Jarvis sur mon compte » cochée.
+3. Cliquez sur **Ajouter à mon compte Discord**.
+
+Vous disposez alors, partout où vous êtes (MP, groupes, n'importe quel serveur) :
+
+- de la commande `/jarvis question:…`, dont la réponse est privée par défaut ;
+- du clic droit sur un message, puis **Applications**, avec deux actions :
+  - **Demander à Jarvis** : explique le message et suggère une réponse, visible par vous seul ;
+  - **Répondre avec Jarvis** : Jarvis répond publiquement.
+
+Vous êtes reconnu comme propriétaire de l'application, et seul le propriétaire a accès aux outils de Jarvis (e-mails, domotique, etc.).
+
+> Pourquoi pas un « selfbot » avec le jeton de votre compte ? Les conditions de Discord interdisent
+> l'automatisation des comptes utilisateurs, et le compte risque un bannissement définitif. L'application installée sur
+> le profil offre le même usage, sans ce risque.
+
+## 5. Voix de Jarvis
+
+Choisissez la voix dans **Paramètres, rubrique Voix de Jarvis**, avec un bouton **Écouter** pour comparer et des réglages de vitesse et de hauteur.
+
+| Moteur | Qualité | Fonctionnement | Voix |
+|---|---|---|---|
+| **Edge Neural** | studio | en ligne : le texte prononcé est envoyé à Microsoft | Rémy, Henri, Vivienne, Denise, Éloïse, Thierry (QC), Gérard (BE), Fabrice (CH), Ryan et Thomas (anglais britannique) |
+| **Kokoro** | très bonne | 100 % local (modèle de 350 Mo) | Siwis HD (FR), George, Lewis, Daniel et Fable (anglais britannique, style « JARVIS ») |
+| **Piper** | correcte | 100 % local, très léger | Tom, Siwis, UPMC, MLS, Gilles, Alan |
+
+Une **voix de secours** locale prend le relais automatiquement si Internet est coupé ou si la voix choisie échoue.
+
+## 6. Rapports journaliers et compteur de tokens
+
+Chaque appel au modèle enregistre les tokens d'entrée (`prompt_eval_count`) et de sortie (`eval_count`)
+renvoyés par Ollama, avec la source (client PC, panel, Discord, WhatsApp…), le modèle et la durée.
+
+Chaque jour à l'heure choisie (23 h 55 par défaut), Jarvis génère un rapport qui contient :
+
+- les tokens consommés (entrée, sortie, total, écart avec la veille, cumul) ;
+- la répartition par source et par modèle, l'heure la plus active ;
+- le nombre de conversations et de demandes, les canaux utilisés, les erreurs ;
+- un **résumé rédigé par l'IA** des échanges de la journée (optionnel).
+
+Le rapport est consultable dans le panel, téléchargeable en Markdown, et peut être **envoyé automatiquement**
+par e-mail, Discord, Telegram, WhatsApp, Slack ou webhook. Vous pouvez aussi demander à Jarvis :
+« combien de tokens j'ai consommés aujourd'hui ? ».
+
+---
+
+## 7. API
+
+Documentation interactive : `http://serveur:8765/api/docs`. Authentification : cookie du panel, ou
+`Authorization: Bearer <jeton>`.
+
+| Méthode | Route | |
+|---|---|---|
+| POST | `/api/chat` | `{"message", "conversation_id"?}` → réponse, tokens, outils utilisés |
+| POST | `/api/stt` | fichier audio → texte (Whisper) |
+| POST | `/api/tts` | `{"text"}` → WAV (Piper) |
+| GET | `/api/usage?days=14` | consommation de tokens |
+| GET/POST | `/api/reports`, `/api/reports/generate` | rapports journaliers |
+| GET/POST/DELETE | `/api/models…` | configurateur Ollama (pull en flux SSE) |
+| GET/POST/PUT/DELETE | `/api/integrations…` | intégrations |
+
+---
+
+## 8. Développement
+
+```bash
+# Serveur
+cd server
+python -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-voice.txt
+JARVIS_DATA=./data .venv/bin/python -m jarvis_server setup --password test1234 --model qwen2.5:7b --create-token dev
+JARVIS_DATA=./data .venv/bin/python -m jarvis_server run --port 8765
+
+# Client
+cd client
+python -m venv .venv && .venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python -m jarvis_client --debug
+```
+
+Structure :
+
+```
+server/jarvis_server/
+  main.py          API FastAPI + panel + webhooks
+  assistant.py     boucle LLM + outils + mémoire
+  llm.py           client Ollama (chat, pull, create, show…)
+  reports.py       rapports journaliers + planificateur
+  speech.py        Whisper (STT) + Piper (TTS)
+  integrations/    mail, discord, whatsapp, instagram, messenger, telegram, slack, homeassistant, webhook
+  web/             panel (HTML/CSS/JS sans dépendance) + orb.js (la boule)
+client/jarvis_client/
+  voice.py         micro, « Hey Jarvis » (openWakeWord), VAD (Silero), lecture audio avec niveau
+  app.py           fenêtre pywebview + pont JS
+  ui/              interface du client (boule, transcription, réglages)
+```
+
+Ajouter une intégration : créer une classe qui hérite de `Integration` (champs, outils, `notify`,
+`webhook`…) dans `server/jarvis_server/integrations/`, puis l'ajouter à `TYPES` dans `__init__.py`. Le panel
+génère automatiquement le formulaire.

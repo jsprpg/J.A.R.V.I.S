@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; frame-src 'self' http: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>J.A.R.V.I.S</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="side" id="side">
+  <header class="top">
+    <div class="who"><span class="dot" id="dot"></span><div><div class="name" id="name">JARVIS</div><div class="model" id="model">connexion…</div></div></div>
+    <div class="actions">
+      <button class="icon-btn" id="btn-panel" title="Ouvrir le panel web"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 9h18"/></svg></button>
+      <button class="icon-btn" id="btn-settings" title="Réglages"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
+    </div>
+  </header>
+
+  <section class="stage">
+    <canvas id="orb" title="Cliquer pour parler / interrompre"></canvas>
+    <div class="state" id="state">initialisation</div>
+  </section>
+
+  <section class="log" id="log"></section>
+
+  <div class="attach-bar hidden" id="attach-bar"></div>
+  <form class="composer" id="composer">
+    <button type="button" class="clip" id="btn-attach" title="Joindre un fichier, une image, une vidéo… (ou glissez-le sur la fenêtre)"><svg viewBox="0 0 24 24"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
+    <input id="text" placeholder="Écrire à Jarvis… ou glisser un fichier ici" autocomplete="off">
+    <button class="send" title="Envoyer"><svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button>
+  </form>
+  </div>
+
+  <main class="viewer hidden" id="viewer">
+    <div class="tabbar">
+      <button class="icon-btn back" id="tab-back" title="Revenir à Jarvis">◐</button>
+      <div class="tabs" id="tabs"></div>
+      <button class="icon-btn" id="tab-new" title="Ouvrir un fichier, une page web, une vidéo…">＋</button>
+      <div class="tab-tools" id="tab-tools"></div>
+    </div>
+    <div class="opener hidden" id="opener">
+      <form id="opener-form">
+        <input id="opener-input" placeholder="Adresse web, lien YouTube… ou ce que Jarvis doit afficher" autocomplete="off">
+        <button class="btn" type="submit">Ouvrir</button>
+        <button class="btn" type="button" id="opener-file">Fichier du PC…</button>
+      </form>
+    </div>
+    <div class="panes" id="panes"></div>
+  </main>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <div class="sheet hidden" id="sheet">
+    <div class="sheet-box">
+      <div class="sheet-head"><h2>Réglages</h2><button class="icon-btn" id="close-settings">✕</button></div>
+      <form id="settings-form">
+        <h3>Serveur</h3>
+        <label>Adresse du serveur<input name="server_url" placeholder="http://192.168.1.10:8765"></label>
+        <label>Jeton d’accès <small>(panel → Client PC)</small><input name="token" type="password" placeholder="jrv_…"></label>
+        <div class="row"><button type="button" class="btn" id="test-conn">Tester la connexion</button><span id="test-result" class="small"></span></div>
+
+        <h3>Mot d’activation</h3>
+        <label class="check"><input type="checkbox" name="wake_enabled"> Réagir à « Hey Jarvis »</label>
+        <label>Sensibilité <small id="thr-v"></small><input type="range" name="wake_threshold" min="0.2" max="0.9" step="0.05"><small>Plus bas = plus sensible (mais plus de faux déclenchements).</small></label>
+        <label class="check"><input type="checkbox" name="follow_up"> Mode conversation : réécouter après chaque réponse</label>
+        <label class="check"><input type="checkbox" name="chime"> Signal sonore au réveil</label>
+        <label>Microphone<select name="input_device" id="devices"></select></label>
+
+        <h3>Voix</h3>
+        <label>Moteur<select name="voice_engine"><option value="server">Serveur (Piper, voix naturelle)</option><option value="local">Voix Windows (hors ligne)</option></select></label>
+        <label>Voix Windows<select name="local_voice" id="voices"></select></label>
+        <label>Débit Windows <small id="rate-v"></small><input type="range" name="local_rate" min="-5" max="5" step="1"></label>
+
+        <h3>Logiciels 3D</h3>
+        <label class="check"><input type="checkbox" name="blender_enabled"> Jarvis peut utiliser Blender</label>
+        <label>Chemin de blender.exe <small id="blender-found"></small><input name="blender_path" placeholder="détection automatique"></label>
+        <label class="check"><input type="checkbox" name="blender_python"> Avancé : autoriser Jarvis à écrire du code Python dans Blender</label>
+
+        <h3>Fenêtre</h3>
+        <label class="check"><input type="checkbox" name="always_on_top"> Toujours au premier plan</label>
+        <label class="check"><input type="checkbox" name="start_minimized"> Démarrer réduit</label>
+
+        <button class="btn primary" type="submit">Enregistrer</button>
+        <p class="small muted" id="version"></p>
+      </form>
+    </div>
+  </div>
+
+  <script src="orb.js"></script>
+  <script src="app.js"></script>
+  <script src="viewer.js"></script>
+  <script type="module" src="model3d.js"></script>
+</body>
+</html>

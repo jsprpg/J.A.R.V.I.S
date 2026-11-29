@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv*/
+venv/
+server/data/
+client/build/
+client/dist/
+client/assets/
+client/*.spec
+.playwright-mcp/
+*.log
