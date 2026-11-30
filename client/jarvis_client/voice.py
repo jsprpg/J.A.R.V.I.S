@@ -325,6 +325,25 @@ class VoiceEngine(threading.Thread):
                     self.wake_model.reset()
                     self._converse()
 
+    def _heard_wake(self) -> bool:
+        """Écoute le micro pendant que Jarvis parle. Seuil plus exigeant qu'au repos : sa propre voix dans les
+        haut-parleurs ne doit pas le déclencher."""
+        thr = min(0.95, float(self.settings.get("wake_threshold", 0.5)) + 0.2)
+        heard = False
+        while True:
+            try:
+                frame = self.q.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                if self.wake_model.predict(frame).get(self.wake_key, 0) >= thr:
+                    heard = True
+            except Exception:
+                return False
+        if heard:
+            self.wake_model.reset()
+        return heard
+
     def _idle(self) -> None:
         self.busy = False
         self._drain()
@@ -549,10 +568,18 @@ class VoiceEngine(threading.Thread):
         self.ui.state("speaking", "parle")
         chunk = int(rate * 0.04)
         stopped = False
+        barge = (self.settings.get("barge_in", True) and self.wake_model is not None
+                 and self.settings.get("wake_enabled", True))
         try:
             with sd.OutputStream(samplerate=rate, channels=1, dtype="int16") as out:
                 for i in range(0, len(audio), chunk):
                     if self.interrupt.is_set() or self.stop_flag.is_set():
+                        stopped = True
+                        break
+                    if barge and i % (chunk * 2) == 0 and self._heard_wake():
+                        # « Hey Jarvis » pendant qu'il parle : il se tait et écoute la nouvelle demande
+                        self.interrupt.set()
+                        self.trigger.set()
                         stopped = True
                         break
                     part = audio[i:i + chunk]

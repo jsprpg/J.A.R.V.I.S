@@ -15,6 +15,7 @@ DEFAULTS = {
     "wake_enabled": True,
     "wake_threshold": 0.5,
     "follow_up": True,            # réécoute quelques secondes après une réponse, sans mot d'activation
+    "barge_in": True,             # « Hey Jarvis » pendant qu'il parle : il se tait et écoute
     "input_device": None,         # index sounddevice (None = périphérique par défaut)
     "voice_engine": "server",     # server (Piper) | local (voix Windows)
     "local_voice": "",

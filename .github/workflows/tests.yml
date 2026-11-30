@@ -24,3 +24,18 @@ jobs:
         run: |
           for f in server/jarvis_server/web/app.js server/jarvis_server/web/studio/studio.js mobile/www/app.js \
                    client/jarvis_client/ui/app.js client/jarvis_client/ui/viewer.js; do node --check "$f"; done
+
+  logiciel-pc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: client/requirements.txt
+      - name: Dépendances
+        run: pip install -r client/requirements.txt pytest
+      - name: Tests du logiciel PC (sans son ni micro)
+        working-directory: client
+        run: python -m pytest tests -q

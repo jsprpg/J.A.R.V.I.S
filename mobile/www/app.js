@@ -592,7 +592,7 @@ function updateButtons() {
 $('#input').addEventListener('input', () => { autoGrow(); updateButtons(); });
 $('#composer').onsubmit = (e) => { e.preventDefault(); send($('#input').value); };
 $('#mic').onclick = () => { ctx(); listen(); };
-$('#orb').onclick = () => { ctx(); if (current) stopSpeaking(); else listen(); };
+$('#orb').onclick = () => { ctx(); if (current) stopSpeaking(); listen(); };   // pendant qu'il parle : il se tait et écoute
 $('#attach').onclick = () => $('#file-input').click();
 $('#file-input').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
 document.addEventListener('visibilitychange', () => { if (document.hidden && rec) rec.stop(); });
