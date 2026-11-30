@@ -15,3 +15,7 @@ mobile/android/local.properties
 mobile/android/app/build/
 mobile/android/build/
 mobile/android/.gradle/
+# Graphify : seul le graphe est versionné (cache, sauvegardes et chemin local restent ici)
+graphify-out/cache/
+graphify-out/.graphify_root
+graphify-out/20*/

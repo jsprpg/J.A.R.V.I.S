@@ -1,0 +1,25 @@
+# Graphify : ce qui ne doit jamais entrer dans le graphe (en plus du .gitignore)
+# Données privées du serveur (secrets, e-mails, fichiers lus, base de données)
+server/data/
+**/data/
+# Environnements et dépendances
+.venv*/
+**/node_modules/
+# Builds et binaires
+client/dist/
+client/build/
+mobile/android/app/build/
+mobile/android/build/
+mobile/android/.gradle/
+*.apk
+*.exe
+# Bibliothèques recopiées (pas notre code)
+client/jarvis_client/ui/vendor/
+server/jarvis_server/web/qrcode.js
+mobile/www/orb.js
+mobile/android/gradlew
+mobile/android/gradle/
+mobile/package-lock.json
+# Divers
+.playwright-mcp/
+graphify-out/cache/
