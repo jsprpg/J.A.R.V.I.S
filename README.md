@@ -647,6 +647,14 @@ python -m venv .venv && .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python -m jarvis_client --debug
 ```
 
+**Tests** : ils tournent sans Ollama, dans un dossier de données temporaire (jamais `server/data`). GitHub les relance à chaque envoi (`.github/workflows/tests.yml`), avec une vérification de la syntaxe JavaScript.
+
+```bash
+cd server
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest tests -q
+```
+
 Structure :
 
 ```
