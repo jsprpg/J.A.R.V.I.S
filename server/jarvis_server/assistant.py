@@ -15,7 +15,7 @@ from .integrations import manager
 
 MEMORY_PATH = DATA_DIR / "memories.json"
 MAX_TOOL_ROUNDS = 6
-UNIT_SOURCES = {"panel", "client", "mobile", "api", "timer"}   # sources autorisées pour les unités code et 3D
+UNIT_SOURCES = {"panel", "client", "mobile", "api", "timer", "task"}   # sources autorisées pour les unités code et 3D
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
 
@@ -31,6 +31,61 @@ def load_memories() -> list[dict[str, str]]:
 
 def save_memories(items: list[dict[str, str]]) -> None:
     MEMORY_PATH.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+# ----- tâches de fond (mode objectif général) -----------------------------------------------------------------------
+TASK_TOOLS = [
+    {"type": "function", "function": {
+        "name": "task_goal_start",
+        "description": "Lance une TÂCHE DE FOND pour une demande longue ou en plusieurs étapes (recherche approfondie, "
+                       "comparatif, organisation d'un voyage ou d'un événement, tri d'e-mails, veille…). Jarvis y "
+                       "travaille seul, cycle après cycle, et prévient l'utilisateur à la fin. Les envois et ajouts "
+                       "d'événements attendent sa validation.",
+        "parameters": {"type": "object", "properties": {
+            "objectif": {"type": "string", "description": "Objectif complet et précis, avec les contraintes "
+                                                          "(budget, dates, critères, format du résultat attendu)"}},
+            "required": ["objectif"]}}},
+    {"type": "function", "function": {
+        "name": "task_goal_list",
+        "description": "Liste les tâches de fond : état, avancement, résultat, validations en attente.",
+        "parameters": {"type": "object", "properties": {}, "required": []}}},
+    {"type": "function", "function": {
+        "name": "task_goal_stop",
+        "description": "Met en pause une tâche de fond (identifiant t-…), ou toutes avec « tout ».",
+        "parameters": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}},
+]
+TASK_TOOL_NAMES = {t["function"]["name"] for t in TASK_TOOLS}
+TASK_RE = (r"\b(en arri[èe]re-plan|t[âa]ches? de fond|objectif|travaille (seul|dessus)|occupe-toi de|"
+           r"prends en charge|organise[- ]moi|fais une recherche (compl[èe]te|approfondie)|comparatif)\b")
+
+
+async def _task_tool(name: str, args: dict[str, Any]) -> str:
+    from . import approvals, goalmode
+    if name == "task_goal_start":
+        goal = str(args.get("objectif") or "").strip()
+        if len(goal) < 8:
+            return "Erreur : décris l'objectif précisément."
+        t = goalmode.new_task(goal)
+        return (f"Tâche de fond lancée (id {t['slug']}). Dis à l'utilisateur que tu t'en occupes en arrière-plan, "
+                "qu'il sera prévenu à la fin et qu'il peut suivre l'avancement dans la page Agent du panel.")
+    if name == "task_goal_list":
+        lines = []
+        for t in goalmode.tasks()[:12]:
+            lines.append(f"[{t['slug']}] {t['status']} · cycle {t.get('cycle', 0)} · {t['goal'][:140]}"
+                         + (f" → {t['result'][:300]}" if t.get("result") else ""))
+        waiting = approvals.items("pending")
+        if waiting:
+            lines.append("Validations en attente : " + " ; ".join(a["label"] for a in waiting[:5]))
+        return "\n".join(lines) or "Aucune tâche de fond."
+    if name == "task_goal_stop":
+        target = str(args.get("id") or "").strip()
+        if target.lower() in ("tout", "toutes", "all"):
+            return f"Tout est arrêté ({len(goalmode.stop_all())} élément(s))."
+        if not target.startswith("t-") or not goalmode.load(target):
+            return "Erreur : identifiant inconnu (task_goal_list pour la liste)."
+        goalmode.pause(target)
+        return f"Tâche {target} mise en pause."
+    return "Outil inconnu."
 
 
 # ----- outils intégrés ----------------------------------------------------------------------
@@ -81,6 +136,8 @@ async def _builtin(name: str, args: dict[str, Any], conversation_id: str | None 
     source = (ctx or {}).get("source", "api")
     if name in timers.TOOL_NAMES:
         return await timers.call_tool(name, args, source)
+    if name in TASK_TOOL_NAMES:
+        return await _task_tool(name, args)
     if name in apps.TOOL_NAMES:
         return await apps.call_tool(name, args, ctx, source)
     if name in codeunit.TOOL_NAMES:
@@ -247,6 +304,7 @@ LIGHT_GROUPS = [
     (BLENDER_RE, ("studio3d_", "blender_")),
     (DISPLAY_RE, ("open_tab", "close_tabs")),
     (FILES_RE, FILE_ROUTE),
+    (TASK_RE, ("task_goal_",)),
     (r"\b(rapport|bilan) (du jour|de la journ[ée]e|journalier|d'hier)\b", ("daily_report",)),
 ]
 
@@ -364,6 +422,11 @@ class Assistant:
                              "confie le travail à code_task (nom du projet + consigne complète) ; l'IA de code écrit les "
                              "fichiers et l'utilisateur la regarde en direct dans le Studio. Ne recopie pas de code dans "
                              "ta réponse quand tu as délégué.")
+            if source in UNIT_SOURCES and source != "task":
+                parts.append("Pour une demande longue ou en plusieurs étapes (recherche approfondie, comparatif, "
+                             "organisation d'un voyage, tri d'e-mails, veille…), lance une tâche de fond avec "
+                             "task_goal_start au lieu de tout faire dans la conversation : tu y travailles seul et "
+                             "l'utilisateur est prévenu à la fin.")
             if source in UNIT_SOURCES and studio3d.available():
                 parts.append("Tu as une unité 3D sur le serveur (Blender sans écran, IA 3D dédiée) : pour créer ou "
                              "modifier une scène ou un objet 3D, utilise studio3d_task ; l'utilisateur suit la "
@@ -403,6 +466,8 @@ class Assistant:
         # Unités de code et 3D : seulement depuis les interfaces de l'utilisateur (jamais depuis une messagerie ou un
         # webhook, où d'autres personnes écrivent : un projet dont l'exécution est activée ferait tourner leur code)
         units = (codeunit.TOOLS + (studio3d.TOOLS if studio3d.available() else [])) if source in UNIT_SOURCES else []
+        if source in UNIT_SOURCES and source != "task":   # une tâche de fond ne lance pas d'autres tâches
+            units = units + TASK_TOOLS
         server = (BUILTIN_TOOLS + fileslib.tool_schemas() + websearch.tool_schemas() + timers.TOOLS +
                   manager.tool_schemas() + units + (apps.TOOLS if apps.available(source) else []) +
                   (display.TOOLS if display.available(source) else []))

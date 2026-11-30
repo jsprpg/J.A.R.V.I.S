@@ -35,6 +35,11 @@ def stop(key: str) -> bool:
     return False
 
 
+def stop_all() -> list[str]:
+    """Arrête toutes les IA de fond (code, 3D, tâches)."""
+    return [k for k in list(_tasks) if stop(k)]
+
+
 def _short(args: dict) -> str:
     """Résumé lisible des arguments d'un outil pour le fil d'activité (sans recopier un fichier entier)."""
     parts = []
@@ -129,6 +134,9 @@ async def run(key: str, *, topic: str, model: str, system: str, tools: list[dict
                 out = str(out)
                 bus.publish(topic, {"type": "agent", "state": "result", "name": name, "text": out[:400],
                                     "error": out.startswith("Erreur")})
+                # journal des actions de l'agent (page Agent du panel) : quoi, quand, avec quel résultat
+                db.log("agent", f"[{key}] {name}({_short(args)[:140]}) → {out[:180]}",
+                       "warning" if out.startswith("Erreur") else "info")
                 if out.startswith("Erreur"):
                     same_err = same_err + 1 if out == last_err else 1
                     last_err = out

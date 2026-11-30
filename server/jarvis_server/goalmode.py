@@ -1,5 +1,6 @@
-"""Mode « objectif » des unités du Studio : l'IA travaille en continu, cycle après cycle, jusqu'à atteindre
-l'objectif. Un même moteur pour l'unité de code (un objectif par projet) et l'unité 3D (identifiant « _3d »).
+"""Mode « objectif » : l'IA travaille en continu, cycle après cycle, jusqu'à atteindre l'objectif. Un même moteur
+pour l'unité de code (un objectif par projet), l'unité 3D (identifiant « _3d ») et les tâches générales de Jarvis
+(identifiants « t-… » : recherches, organisation, e-mails… avec validation des actions sensibles).
 
 Chaque cycle repart d'une base solide plutôt que d'une conversation interminable :
 - l'objectif fixé par l'utilisateur et ses remarques envoyées pendant le travail ;
@@ -132,8 +133,109 @@ class Unit3D:
               "ou manquant")
 
 
+class TaskUnit:
+    """Tâche générale : Jarvis lui-même, avec ses outils (web, fichiers, e-mails, agenda, minuteurs, unités…).
+    Les actions visibles par d'autres (envoyer, ajouter un événement, piloter la maison…) attendent la validation
+    de l'utilisateur (approvals)."""
+    passive = {"goal_plan", "memory_save", "get_datetime"}
+
+    def __init__(self, slug: str):
+        self.slug = slug
+        self.key, self.topic = "task:" + slug, "tasks"
+        self.label = "générale"
+        self.dir = DATA_DIR / "tasks" / slug
+
+    def plan_get(self) -> str:
+        try:
+            return (self.dir / "plan.md").read_text(encoding="utf-8")
+        except OSError:
+            return ""
+
+    def plan_set(self, text: str) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        (self.dir / "plan.md").write_text(text, encoding="utf-8")
+
+    def system(self) -> str:
+        from .assistant import assistant
+        return (assistant.system_message(None, True, "task") + "\n\nTu travailles SEUL, en arrière-plan, sur un "
+                "objectif confié par l'utilisateur : il ne lit pas tes réponses intermédiaires. Les actions visibles "
+                "par d'autres (envoyer un message ou un e-mail, ajouter un événement, piloter la maison) sont mises "
+                "en attente de sa validation : prépare-les soigneusement puis continue le reste du travail. Note tes "
+                "trouvailles (chiffres, liens, sources) dans le plan pour ne pas les perdre d'un cycle à l'autre.")
+
+    def tools(self) -> list[dict]:
+        from .assistant import assistant
+        return [t for t in assistant.tools("task") if not t["function"]["name"].startswith(("goal_", "task_goal"))]
+
+    def executor(self):
+        from . import approvals
+        from .assistant import _builtin
+        from .integrations import manager
+        slug = self.slug
+
+        async def run(name: str, args: dict) -> Any:
+            if approvals.needs_approval(name):
+                item = approvals.add(slug, name, args)
+                return (f"Action mise en attente de la validation de l'utilisateur (n° {item['id']}) : "
+                        f"{item['label']}. Ne la refais pas ; continue le reste de l'objectif. Le résultat te sera "
+                        "transmis au cycle suivant.")
+            out = await _builtin(name, args, f"task-{slug}", {"actions": [], "source": "task"})
+            if out is None:
+                out = await manager.call_tool(name, args)
+            return out
+        return run
+
+    def model(self) -> str:
+        return ""                                          # modèle principal de Jarvis
+
+    def think(self) -> bool:
+        return False
+
+    async def sees(self) -> bool:
+        return False
+
+    method = ("1) choisis la prochaine étape non faite du plan (au premier cycle : écris un plan concret, étape par "
+              "étape) ; 2) réalise-la avec tes outils (recherche web et lecture de pages, fichiers, e-mails, agenda, "
+              "minuteurs, unité de code ou 3D…) ; 3) vérifie le résultat et note dans le plan ce que tu as trouvé")
+
+
 def unit(slug: str):
-    return Unit3D(slug) if slug == UNIT_3D else CodeUnit(slug)
+    if slug == UNIT_3D:
+        return Unit3D(slug)
+    if slug.startswith("t-"):
+        return TaskUnit(slug)
+    return CodeUnit(slug)
+
+
+def tasks() -> list[dict[str, Any]]:
+    """Tâches générales (les plus récentes d'abord)."""
+    out = []
+    if STATE_DIR.is_dir():
+        for f in STATE_DIR.glob("t-*.json"):
+            out.append({"slug": f.stem, **public(f.stem)})
+    return sorted(out, key=lambda t: t.get("started") or "", reverse=True)
+
+
+def new_task(goal: str) -> dict[str, Any]:
+    import secrets
+    slug = "t-" + secrets.token_hex(3)
+    return {"slug": slug, **start(slug, goal)}
+
+
+def stop_all() -> list[str]:
+    """Bouton « tout arrêter » : tous les objectifs en pause et toutes les IA de fond arrêtées."""
+    stopped = []
+    if STATE_DIR.is_dir():
+        for f in STATE_DIR.glob("*.json"):
+            st = load(f.stem)
+            if st.get("status") == "running":
+                st["status"] = "paused"
+                save(f.stem, st)
+                stopped.append(f.stem)
+                _publish(f.stem)
+    stopped += agents.stop_all()
+    db.log("agent", f"Tout arrêté par l'utilisateur ({len(stopped)} élément(s))", "warning")
+    return stopped
 
 
 def public(slug: str) -> dict[str, Any]:
@@ -229,12 +331,18 @@ async def _loop(slug: str) -> None:
             st["status"] = "done"
             st["result"] = done_box["resume"]
             db.log("goals", f"Objectif {u.label} atteint ({slug}) en {st['cycle']} cycle(s)")
+            if isinstance(u, TaskUnit):                    # annoncé sur le PC et le téléphone
+                bus.publish("timer", {"type": "result", "id": "task-" + slug, "label": "Tâche terminée",
+                                      "say": done_box["resume"][:600]})
         elif errors >= 3:
             st["status"] = "blocked"
             st["result"] = "Trois cycles de suite en erreur : objectif mis en pause."
         elif idle >= 3:
             st["status"] = "blocked"
             st["result"] = "Trois cycles sans rien produire : l'IA tourne en rond, objectif mis en pause."
+        if st.get("status") == "blocked" and isinstance(u, TaskUnit):
+            bus.publish("timer", {"type": "result", "id": "task-" + slug, "label": "Tâche bloquée",
+                                  "say": f"La tâche « {st['goal'][:120]} » est en pause : {st['result']}"})
         save(slug, st)
         _publish(slug)
         if st.get("status") == "running":
@@ -247,8 +355,8 @@ def start(slug: str, goal: str = "") -> dict[str, Any]:
     if goal.strip():
         st = {"goal": goal.strip()[:4000], "status": "running", "cycle": 0, "history": [], "notes": [],
               "started": datetime.now().isoformat(timespec="seconds")}
-        if slug == UNIT_3D:
-            u.plan_set("")                                 # nouvel objectif 3D : nouveau plan
+        if slug == UNIT_3D or slug.startswith("t-"):
+            u.plan_set("")                                 # nouvel objectif : nouveau plan
     elif not st:
         raise ValueError("Objectif manquant.")
     else:
