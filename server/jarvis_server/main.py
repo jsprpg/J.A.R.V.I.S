@@ -31,6 +31,8 @@ from . import websearch
 from . import mobile
 from . import timers
 from .routes_units import router as units_router
+from .routes_initiatives import router as initiatives_router
+from . import initiatives, memauto
 from .reports import generate_report, scheduler
 
 WEB_DIR = BASE_DIR / "web"
@@ -50,6 +52,8 @@ async def lifespan(app: FastAPI):
     from .studio3d import auto_install_on_boot
     blender_task = asyncio.create_task(auto_install_on_boot())   # Blender installé tout seul s'il manque
     warm_task = asyncio.create_task(assistant.warm_on_boot())     # modèle chargé et consignes prêtes d'avance
+    memauto_task = asyncio.create_task(memauto.loop())             # mémoire automatique, aux moments calmes
+    initiatives_task = asyncio.create_task(initiatives.loop())     # briefing du matin
     try:
         updater.on_boot()                 # une mise à jour attendait ce redémarrage
     except Exception as e:                # jamais bloquant
@@ -60,6 +64,8 @@ async def lifespan(app: FastAPI):
     files_task.cancel()
     timers_task.cancel()
     warm_task.cancel()
+    memauto_task.cancel()
+    initiatives_task.cancel()
     from .studio3d import studio as _studio3d
     _studio3d.stop()                      # Blender du serveur arrêté avec Jarvis
     await manager.stop_all()
@@ -73,6 +79,7 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=r"^(https?|capacitor)://lo
                    allow_credentials=False, allow_methods=["GET", "POST", "PUT", "DELETE"],
                    allow_headers=["Authorization", "Content-Type"])
 app.include_router(units_router)          # canal en direct, minuteurs, unités de code et 3D, Studio
+app.include_router(initiatives_router)    # mémoire automatique, briefing du matin
 
 
 @app.middleware("http")
@@ -389,6 +396,9 @@ async def add_memory(body: MemoryIn, who: str = Auth):
 
 @app.delete("/api/memories/{mid}")
 async def del_memory(mid: str, who: str = Auth):
+    for m in load_memories():
+        if m["id"] == mid and m.get("auto"):
+            memauto.forgotten(m["fact"])        # fait appris seul puis supprimé : pas réappris
     save_memories([m for m in load_memories() if m["id"] != mid])
     return {"ok": True}
 
@@ -397,7 +407,7 @@ async def del_memory(mid: str, who: str = Auth):
 EDITABLE = {"assistant_name", "language", "ollama_url", "model", "system_prompt", "keep_alive",
             "tools_enabled", "history_turns", "options", "stt", "tts", "reports", "think", "public_url",
             "mail_digest", "files", "updates", "web", "timers", "code", "studio3d", "fast_intents", "warmup",
-            "fixed_ctx", "light_tools", "weather_city"}
+            "fixed_ctx", "light_tools", "weather_city", "memory_auto", "initiatives"}
 
 
 @app.get("/api/config")
