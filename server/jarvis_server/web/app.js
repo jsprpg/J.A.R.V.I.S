@@ -52,6 +52,7 @@ const ICONS = {
   code: '<path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  backup: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
 };
 const icon = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.plug}</svg>`;
 
@@ -70,6 +71,7 @@ const NAV = [
   ['clients', 'Client PC', 'pc'],
   ['mobile', 'Appli mobile', 'phone'],
   ['journal', 'Journal', 'log'],
+  ['backups', 'Sauvegardes', 'backup'],
   ['settings', 'Paramètres', 'settings'],
   ['updates', 'Mises à jour', 'update'],
 ];
@@ -1868,6 +1870,152 @@ VIEWS.updates = async (root) => {
 
   render();
   return () => { stopped = true; clearTimeout(timer); };
+};
+
+// ---------------------------------------------------------------- sauvegardes
+VIEWS.backups = async (root) => {
+  let st = await api('/api/backups');
+
+  // attente du redémarrage : le serveur ne répond plus quelques secondes, puis la page est rechargée
+  async function restartNow(btn) {
+    await guard(btn, async () => {
+      await api('/api/backups/restart', { method: 'POST' });
+      closeModal();
+      toast('Redémarrage de Jarvis… la page se rechargera toute seule.');
+      let down = false;
+      const t0 = Date.now();
+      const wait = async () => {
+        try {
+          const r = await fetch('/api/health', { cache: 'no-store' });
+          if (down && r.ok) return location.reload();
+        } catch { down = true; }
+        if (Date.now() - t0 < 180000) setTimeout(wait, 2000);
+        else toast('Jarvis ne répond plus : consultez ses journaux sur le serveur (jarvis logs).', 'error');
+      };
+      setTimeout(wait, 1500);
+    });
+  }
+
+  function pendingBlock() {
+    const p = st.pending;
+    if (!p) return '';
+    return `<div class="card"><div class="card-head"><h2>Restauration en attente</h2><span class="badge accent">redémarrage nécessaire</span></div>
+      <p>${esc(p.source)} (sauvegarde du ${esc(dlong(p.created))}) est prête. Elle sera appliquée au prochain démarrage de Jarvis.</p>
+      ${p.safety ? `<p class="help">Sauvegarde de sécurité de l’état actuel : <span class="mono">${esc(p.safety)}</span>.</p>` : ''}
+      <div class="row"><button class="btn primary" id="bk-restart">${icon('refresh')}Redémarrer maintenant</button>
+      <button class="btn" id="bk-cancel">Annuler la restauration</button></div></div>`;
+  }
+
+  function lastBlock() {
+    const r = st.last_restore;
+    if (!r) return '';
+    return `<p class="help">Dernière restauration : ${esc(r.source)}, le ${esc(dlong(r.at))} —
+      ${r.ok ? `<span class="badge good">réussie</span> ${r.restored} fichiers` : `<span class="badge bad">avec erreurs</span> ${esc((r.errors || []).slice(0, 3).join(' ; '))}`}</p>`;
+  }
+
+  function listBlock() {
+    if (!st.backups.length) return '<div class="list-empty">Aucune sauvegarde pour l’instant.</div>';
+    return `<div style="overflow-x:auto"><table><thead><tr><th>Date</th><th>Type</th><th>Taille</th><th>Contenu</th><th></th></tr></thead><tbody>${st.backups.map((b) => `<tr>
+      <td style="white-space:nowrap">${esc(dlong(b.created))}</td>
+      <td><span class="badge ${b.kind === 'securite' ? 'warn' : b.kind === 'manuelle' ? 'accent' : ''}">${esc(b.kind_label)}</span></td>
+      <td class="mono small">${esc(fsize(b.size))}</td>
+      <td class="small">${b.damaged ? '<span class="bad-text">archive illisible</span>' : `données${b.projects ? ' + projets' : ''}${b.files ? ' + fichiers lus' : ''}`}</td>
+      <td style="text-align:right;white-space:nowrap"><a class="btn sm ghost" href="/api/backups/${encodeURIComponent(b.name)}/download" download title="Télécharger">${icon('download')}</a>
+        <button class="btn sm" data-restore="${esc(b.name)}" ${b.damaged ? 'disabled' : ''}>Restaurer</button>
+        <button class="btn sm danger" data-del="${esc(b.name)}" title="Supprimer">${icon('trash')}</button></td></tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function render() {
+    const s = st.settings;
+    const time = `${String(s.hour).padStart(2, '0')}:${String(s.minute).padStart(2, '0')}`;
+    root.innerHTML = head('Sauvegardes', 'Réglages, conversations, mémoires, jetons et comptes connectés, dans une archive à garder en lieu sûr.',
+      `<button class="btn" id="bk-upload">${icon('update')}Restaurer depuis un fichier…</button>
+       <button class="btn primary" id="bk-now" ${st.busy ? 'disabled' : ''}>${icon('plus')}Sauvegarder maintenant</button>
+       <input type="file" id="bk-file" accept=".zip,application/zip" class="hidden">`) + `
+      ${pendingBlock()}
+      <div class="card"><p class="bad-text"><b>Ces archives contiennent vos secrets</b> : mot de passe du panel (chiffré), jetons des appareils,
+        comptes connectés (Google, Microsoft…), clés des intégrations. Ne les partagez pas ; quiconque les possède peut prendre la place de votre Jarvis.</p>
+        <p class="help">Elles sont rangées sur ce serveur (<span class="mono">${esc(st.dir)}</span>) : copiez-en une de temps en temps ailleurs
+        (clé USB, autre ordinateur), sinon une panne du disque emporte aussi les sauvegardes.</p>${lastBlock()}</div>
+      <div class="card"><div class="card-head"><h2>Sauvegardes disponibles</h2><span class="muted small">${st.backups.length}</span></div>${listBlock()}</div>
+      <div class="card"><div class="card-head"><h2>Sauvegarde automatique</h2><button class="btn primary" id="bk-save">Enregistrer</button></div>
+        <div class="grid g3 form">
+          <label class="check"><input type="checkbox" id="bk-on" ${s.enabled ? 'checked' : ''}> Sauvegarder chaque jour</label>
+          <label class="field">Heure<input type="time" id="bk-time" value="${time}"></label>
+          <label class="field">Sauvegardes automatiques gardées<input type="number" id="bk-keep" min="1" max="365" value="${esc(s.keep)}"><span class="help">Les plus anciennes sont supprimées. Les sauvegardes manuelles sont gardées jusqu’à ce que vous les supprimiez.</span></label>
+          <label class="check"><input type="checkbox" id="bk-projects" ${s.projects ? 'checked' : ''}> Inclure les projets (code et 3D)</label>
+          <label class="check"><input type="checkbox" id="bk-files" ${s.files ? 'checked' : ''}> Inclure les fichiers lus (souvent volumineux)</label>
+        </div>
+        <p class="help">Jamais inclus, car retéléchargés ou recréés tout seuls : Blender installé, modèles de reconnaissance vocale, voix,
+          dépendances des projets (node_modules, environnements Python), images Docker, fichiers temporaires.</p></div>`;
+
+    $('#bk-now', root).onclick = (e) => guard(e.currentTarget, async () => {
+      const b = await api('/api/backups', { json: { projects: $('#bk-projects', root).checked, files: $('#bk-files', root).checked } });
+      toast(`Sauvegarde créée (${fsize(b.size)}).`, 'success');
+      st = await api('/api/backups');
+      render();
+    });
+    $('#bk-save', root).onclick = (e) => guard(e.currentTarget, async () => {
+      const [hour, minute] = ($('#bk-time', root).value || '03:30').split(':').map((x) => parseInt(x, 10) || 0);
+      st.settings = await api('/api/backups/settings', { method: 'PUT', json: {
+        enabled: $('#bk-on', root).checked, hour, minute, keep: parseInt($('#bk-keep', root).value, 10) || 7,
+        projects: $('#bk-projects', root).checked, files: $('#bk-files', root).checked,
+      } });
+      toast('Réglages enregistrés.', 'success');
+    });
+    $('#bk-upload', root).onclick = () => $('#bk-file', root).click();
+    $('#bk-file', root).onchange = (e) => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (file) confirmRestore(file.name, async () => {
+        const fd = new FormData();
+        fd.append('file', file, file.name);
+        return api('/api/backups/upload-restore', { method: 'POST', body: fd });
+      });
+    };
+    $$('[data-restore]', root).forEach((b) => (b.onclick = () => {
+      const name = b.dataset.restore;
+      const item = st.backups.find((x) => x.name === name);
+      confirmRestore(`la sauvegarde du ${dlong(item.created)}`, () => api(`/api/backups/${encodeURIComponent(name)}/restore`, { method: 'POST' }));
+    }));
+    $$('[data-del]', root).forEach((b) => (b.onclick = () => {
+      if (!confirm('Supprimer définitivement cette sauvegarde ?')) return;
+      guard(b, async () => { await api(`/api/backups/${encodeURIComponent(b.dataset.del)}`, { method: 'DELETE' }); st = await api('/api/backups'); render(); });
+    }));
+    if (st.pending) {
+      $('#bk-restart', root).onclick = (e) => restartNow(e.currentTarget);
+      $('#bk-cancel', root).onclick = (e) => guard(e.currentTarget, async () => {
+        await api('/api/backups/pending', { method: 'DELETE' });
+        toast('Restauration annulée.');
+        st = await api('/api/backups');
+        render();
+      });
+    }
+  }
+
+  function confirmRestore(label, send) {
+    const box = modal(`<h2>Restaurer ${esc(label)} ?</h2>
+      <p>Les réglages, conversations, mémoires, jetons, comptes connectés, minuteurs et tâches de cette sauvegarde
+      <b>remplaceront ceux d’aujourd’hui</b> (les fichiers créés depuis sont gardés). Une sauvegarde de sécurité de l’état actuel est faite avant.</p>
+      <p>La restauration s’applique au <b>redémarrage de Jarvis</b>. Ensuite, le mot de passe du panel et les appareils connectés seront ceux de la sauvegarde.</p>
+      <label class="check" style="margin-top:10px"><input type="checkbox" id="bk-sure"> J’ai compris, les données actuelles seront remplacées</label>
+      <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-close>Annuler</button>
+      <button class="btn primary" id="bk-yes" disabled>Préparer la restauration</button></div>`);
+    $('#bk-sure', box).onchange = (e) => { $('#bk-yes', box).disabled = !e.target.checked; };
+    $('#bk-yes', box).onclick = (e) => guard(e.currentTarget, async () => {
+      const p = await send();
+      st = await api('/api/backups');
+      render();
+      const done = modal(`<h2>Restauration prête</h2>
+        <p>${esc(p.source)} : ${p.entries} fichiers vérifiés. Sauvegarde de sécurité : <span class="mono">${esc(p.safety)}</span>.</p>
+        <p><b>Redémarrez Jarvis</b> pour l’appliquer. Vous devrez peut-être vous reconnecter au panel.</p>
+        <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-close>Plus tard</button>
+        <button class="btn primary" id="bk-restart-now">${icon('refresh')}Redémarrer maintenant</button></div>`);
+      $('#bk-restart-now', done).onclick = (ev) => restartNow(ev.currentTarget);
+    });
+  }
+
+  render();
 };
 
 // ---------------------------------------------------------------- paramètres

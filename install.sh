@@ -23,6 +23,11 @@
 #    --blender-only       installer ou mettre à jour seulement Blender (ou : sudo jarvis blender)
 #    --sandbox on|off     environnement Linux clos (Docker) où l'IA de code teste et prend des captures
 #    --sandbox-only       installer seulement cet environnement (ou : sudo jarvis sandbox)
+#    --https DOMAINE      HTTPS automatique (Caddy + Let's Encrypt) pour l'accès hors de chez soi ;
+#                         le domaine doit pointer vers la box, ports 80 et 443 redirigés vers ce serveur
+#    --https-only DOMAINE configurer seulement HTTPS sur une installation existante (ou : sudo jarvis https DOMAINE)
+#    --tailscale          installer Tailscale (réseau privé, sans ouvrir de port) et expliquer la suite ;
+#                         seul (ou : sudo jarvis tailscale), sur une installation existante
 #    --update             mettre à jour une installation existante (code + dépendances
 #                         + redémarrage), sans rien demander : c'est ce que fait le
 #                         bouton « Mettre à jour » du panel (ou : sudo jarvis update)
@@ -37,6 +42,7 @@ SERVICE_USER="jarvis"
 
 MODEL="" PORT="" PASSWORD="" PANEL="" VOICE="" WHISPER="" OLLAMA_URL="" ASSUME_YES=0 UPDATE_ONLY=0 NO_RESTART=0
 PROFILE="" CPU_TUNING=0 BLENDER="" BLENDER_ONLY=0 SANDBOX="" SANDBOX_ONLY=0
+HTTPS_DOMAIN="" HTTPS_ONLY=0 TAILSCALE=0
 
 C0=$'\e[0m'; CB=$'\e[1m'; CC=$'\e[36m'; CG=$'\e[32m'; CY=$'\e[33m'; CR=$'\e[31m'; CD=$'\e[2m'
 say()  { printf '%s\n' "${CC}▸${C0} $*"; }
@@ -95,10 +101,13 @@ parse_args() {
       --sandbox) SANDBOX="$2"; shift 2 ;;
       --sandbox-only) SANDBOX_ONLY=1; SANDBOX="on"; shift ;;
       --gpu) PROFILE="gpu"; shift ;;
+      --https) HTTPS_DOMAIN="$2"; shift 2 ;;
+      --https-only) HTTPS_DOMAIN="$2"; HTTPS_ONLY=1; shift 2 ;;
+      --tailscale) TAILSCALE=1; shift ;;
       --yes|-y) ASSUME_YES=1; shift ;;
       --update) UPDATE_ONLY=1; ASSUME_YES=1; shift ;;
       --no-restart) NO_RESTART=1; shift ;;
-      -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+      -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
       *) die "Option inconnue : $1" ;;
     esac
   done
@@ -389,6 +398,140 @@ install_sandbox() {
   fi
 }
 
+# ----- accès depuis l'extérieur : HTTPS (Caddy + Let's Encrypt) et Tailscale --------------------------------
+jarvis_port() {  # port réel de Jarvis : option --port, sinon config.json, sinon 8765
+  if [[ -n "$PORT" ]]; then echo "$PORT"; return; fi
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("port", 8765))' "$DATA_DIR/config.json" 2>/dev/null \
+    || echo 8765
+}
+
+set_public_url() {  # set_public_url URL : liens OAuth, webhooks, appairage de l'appli mobile
+  (cd "$INSTALL_DIR/server" && sudo -u "$SERVICE_USER" env JARVIS_DATA="$DATA_DIR" "$INSTALL_DIR/venv/bin/python" \
+    -m jarvis_server setup --public-url "$1" >/dev/null) && ok "Adresse publique de Jarvis : $1" \
+    || warn "Adresse publique non enregistrée : indiquez $1 dans le panel (Paramètres)."
+}
+
+install_caddy() {
+  command -v caddy >/dev/null 2>&1 && return 0
+  say "Installation de Caddy (serveur HTTPS)…"
+  if command -v apt-get >/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    if ! apt-get install -y -qq caddy >/dev/null 2>&1; then
+      # dépôt officiel de Caddy (distributions dont les dépôts n'ont pas le paquet)
+      apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https gnupg curl >/dev/null
+      curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
+        | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+      curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt > /etc/apt/sources.list.d/caddy-stable.list
+      apt-get update -qq && apt-get install -y -qq caddy >/dev/null
+    fi
+  elif command -v dnf >/dev/null; then
+    dnf install -y -q caddy >/dev/null 2>&1 \
+      || { dnf install -y -q 'dnf-command(copr)' >/dev/null 2>&1; dnf copr enable -y @caddy/caddy >/dev/null 2>&1; dnf install -y -q caddy >/dev/null; }
+  elif command -v pacman >/dev/null; then
+    pacman -Sy --noconfirm --needed caddy >/dev/null
+  fi
+  command -v caddy >/dev/null 2>&1 || die "Installation de Caddy impossible : installez-le (https://caddyserver.com/docs/install) puis relancez."
+}
+
+setup_https() {
+  [[ -n "$HTTPS_DOMAIN" ]] || return 0
+  HTTPS_DOMAIN="${HTTPS_DOMAIN#https://}"; HTTPS_DOMAIN="${HTTPS_DOMAIN#http://}"; HTTPS_DOMAIN="${HTTPS_DOMAIN%%/*}"
+  [[ "$HTTPS_DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$ ]] \
+    || die "Nom de domaine invalide : $HTTPS_DOMAIN (exemple : jarvis.mondomaine.fr)"
+  local port tls="" site=/etc/caddy/jarvis.caddy main=/etc/caddy/Caddyfile
+  port="$(jarvis_port)"
+  # JARVIS_HTTPS_TLS=internal : certificat de l'autorité locale de Caddy (tests, réseau local), sans Let's Encrypt
+  [[ "${JARVIS_HTTPS_TLS:-}" == "internal" ]] && tls=$'\n\ttls internal'
+  install_caddy
+  say "Configuration HTTPS : https://$HTTPS_DOMAIN → Jarvis (port $port)…"
+  mkdir -p /etc/caddy
+  cat > "$site" <<EOF
+# J.A.R.V.I.S — généré par install.sh --https (relancez « sudo jarvis https $HTTPS_DOMAIN » pour le régénérer).
+# Certificat Let's Encrypt obtenu et renouvelé automatiquement par Caddy (ports 80 et 443 ouverts vers ce serveur).
+$HTTPS_DOMAIN {$tls
+	reverse_proxy 127.0.0.1:$port {
+		# réponses envoyées au fil de l'eau : flux NDJSON de /api/chat/stream (voix en continu), SSE, téléchargements
+		flush_interval -1
+	}
+	header -Server
+}
+EOF
+  # Caddyfile principal : celui fourni par le paquet (page d'accueil sur :80) est remplacé, un Caddyfile
+  # personnalisé est gardé et importe simplement le site de Jarvis.
+  if [[ -f "$main" && ! -f "$main.avant-jarvis" ]]; then cp "$main" "$main.avant-jarvis"; fi
+  if [[ ! -f "$main" ]] || grep -q '/usr/share/caddy' "$main"; then
+    printf '%s\n' "# Caddyfile (install.sh de J.A.R.V.I.S) — ancien fichier : $main.avant-jarvis" "import $site" > "$main"
+  elif ! grep -qF "import $site" "$main"; then
+    printf '\n%s\n' "import $site" >> "$main"
+  fi
+  if ! caddy validate --config "$main" --adapter caddyfile >/dev/null 2>&1; then
+    caddy validate --config "$main" --adapter caddyfile 2>&1 | tail -5 >&2 || true
+    die "Configuration de Caddy invalide ($main) : corrigez-la puis relancez."
+  fi
+  if [[ -d /run/systemd/system ]]; then
+    systemctl enable caddy >/dev/null 2>&1 || true
+    systemctl reload caddy 2>/dev/null || systemctl restart caddy || die "Caddy ne démarre pas : journalctl -u caddy"
+  else
+    caddy reload --config "$main" --adapter caddyfile >/dev/null 2>&1 \
+      || caddy start --config "$main" --adapter caddyfile >/dev/null 2>&1 || die "Caddy ne démarre pas."
+  fi
+  if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
+    ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ok "Ports 80 et 443 ouverts (ufw)"
+  elif command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
+    firewall-cmd --permanent --add-service=http --add-service=https >/dev/null && firewall-cmd --reload >/dev/null \
+      && ok "Ports 80 et 443 ouverts (firewalld)"
+  fi
+  set_public_url "https://$HTTPS_DOMAIN"
+  getent hosts "$HTTPS_DOMAIN" >/dev/null 2>&1 \
+    || warn "$HTTPS_DOMAIN ne pointe encore vers aucune adresse : créez l'enregistrement DNS (A/AAAA) vers l'IP publique de votre box."
+  ok "HTTPS configuré : https://$HTTPS_DOMAIN (certificat obtenu à la première visite, si le domaine et les ports sont prêts)"
+  echo "  ${CD}Box internet : redirigez les ports 80 et 443 (TCP) vers ce serveur. N'exposez pas le port $port :"
+  echo "  il reste en HTTP simple, pour le réseau local uniquement.${C0}"
+}
+
+https_only() {
+  [[ $EUID -eq 0 ]] || die "Lancez avec sudo."
+  [[ -f "$DATA_DIR/config.json" && -x "$INSTALL_DIR/venv/bin/python" ]] \
+    || die "Jarvis n'est pas installé ici ($INSTALL_DIR, $DATA_DIR) : lancez d'abord l'installation complète (avec --https $HTTPS_DOMAIN)."
+  # Jarvis arrêté pendant l'écriture de l'adresse publique : il ne la réécrit pas avec son ancienne configuration
+  local was_running=0
+  if [[ -d /run/systemd/system ]] && systemctl is-active --quiet jarvis 2>/dev/null; then was_running=1; systemctl stop jarvis; fi
+  setup_https
+  if [[ $was_running -eq 1 ]]; then systemctl start jarvis; ok "Jarvis redémarré"
+  elif [[ ! -d /run/systemd/system && -x "$INSTALL_DIR/jarvis-run.sh" ]]; then
+    nohup "$INSTALL_DIR/jarvis-run.sh" >/dev/null 2>&1 &
+    ok "Jarvis relancé"
+  fi
+}
+
+setup_tailscale() {
+  [[ $TAILSCALE -eq 1 ]] || return 0
+  [[ $EUID -eq 0 ]] || die "Lancez avec sudo."
+  local port
+  port="$(jarvis_port)"
+  if ! command -v tailscale >/dev/null 2>&1; then
+    say "Installation de Tailscale (réseau privé entre vos appareils)…"
+    curl -fsSL https://tailscale.com/install.sh | sh >/dev/null 2>&1 \
+      || { warn "Installation de Tailscale impossible : voir https://tailscale.com/download/linux"; return 0; }
+  fi
+  if [[ -d /run/systemd/system ]]; then systemctl enable --now tailscaled >/dev/null 2>&1 || true; fi
+  ok "Tailscale installé"
+  echo
+  echo "  ${CB}Accès à Jarvis hors de chez vous, sans ouvrir de port sur la box :${C0}"
+  if tailscale status >/dev/null 2>&1; then
+    echo "  Ce serveur est déjà connecté à Tailscale : http://$(tailscale ip -4 2>/dev/null | head -1):$port"
+  else
+    echo "  1. Connectez ce serveur à VOTRE compte Tailscale (l'installeur ne le fait jamais à votre place) :"
+    echo "       ${CB}sudo tailscale up${C0}   puis ouvrez le lien affiché et connectez-vous."
+  fi
+  echo "  2. Installez l'appli Tailscale sur le téléphone et connectez-vous avec le même compte."
+  echo "  3. Dans l'appli Jarvis, adresse du serveur : http://<nom-de-ce-serveur>:$port"
+  echo "     (ou l'adresse 100.x.y.z donnée par « tailscale ip -4 »). Seuls vos appareils y ont accès."
+  echo "  ${CD}HTTPS facultatif : « sudo tailscale serve --bg $port » publie https://<nom>.<votre-réseau>.ts.net"
+  echo "  dans votre réseau Tailscale ; indiquez cette adresse dans le panel (Paramètres, adresse publique).${C0}"
+  echo
+}
+
 setup_python() {
   say "Création de l'utilisateur système et de l'environnement Python…"
   id -u "$SERVICE_USER" >/dev/null 2>&1 || useradd --system --home "$DATA_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
@@ -541,6 +684,9 @@ case "\${1:-help}" in
   update) sudo bash "$INSTALL_DIR/install.sh" --update --dir "$INSTALL_DIR" ;;
   blender) sudo bash "$INSTALL_DIR/install.sh" --blender-only && "\$0" restart ;;
   sandbox) sudo bash "$INSTALL_DIR/install.sh" --sandbox-only && "\$0" restart ;;
+  https) [[ -n "\${2:-}" ]] || { echo "Usage : jarvis https <domaine>"; exit 1; }
+         sudo bash "$INSTALL_DIR/install.sh" --https-only "\$2" --dir "$INSTALL_DIR" ;;
+  tailscale) sudo bash "$INSTALL_DIR/install.sh" --tailscale ;;
   uninstall)
     read -rp "Supprimer Jarvis (le service et $INSTALL_DIR) ? Les données de $DATA_DIR sont conservées. [o/N] " r
     [[ "\$r" =~ ^[oO] ]] || exit 0
@@ -548,7 +694,7 @@ case "\${1:-help}" in
     sudo rm -f /etc/systemd/system/jarvis.service /etc/systemd/system/jarvis-update.service \\
       /etc/systemd/system/jarvis-update.path /usr/local/bin/jarvis
     sudo rm -rf "$INSTALL_DIR"; echo "Jarvis désinstallé." ;;
-  *) echo "Usage : jarvis {start|stop|restart|status|logs|token [nom]|passwd|config|model <nom>|update|blender|sandbox|uninstall}" ;;
+  *) echo "Usage : jarvis {start|stop|restart|status|logs|token [nom]|passwd|config|model <nom>|update|blender|sandbox|https <domaine>|tailscale|uninstall}" ;;
 esac
 EOF
   chmod +x /usr/local/bin/jarvis
@@ -578,6 +724,7 @@ summary() {
   else
     echo "  API            : ${CB}http://$ip:$PORT/api/docs${C0}"
   fi
+  [[ -n "$HTTPS_DOMAIN" ]] && echo "  Hors de chez vous : ${CB}https://$HTTPS_DOMAIN${C0}  (appli mobile, client PC, webhooks)"
   [[ "${GENERATED_PASSWORD:-0}" == "1" ]] && echo "  Mot de passe   : ${CB}$PASSWORD${C0}  (changez-le dans Paramètres)"
   echo "  Modèle         : $MODEL"
   echo
@@ -665,6 +812,9 @@ main() {
   if [[ $UPDATE_ONLY -eq 1 ]]; then update_only "$@"; exit 0; fi
   if [[ $BLENDER_ONLY -eq 1 ]]; then [[ $EUID -eq 0 ]] || die "Lancez avec sudo."; install_blender; exit 0; fi
   if [[ $SANDBOX_ONLY -eq 1 ]]; then [[ $EUID -eq 0 ]] || die "Lancez avec sudo."; install_sandbox; exit 0; fi
+  if [[ $HTTPS_ONLY -eq 1 ]]; then https_only; setup_tailscale; exit 0; fi
+  # --tailscale seul sur une installation existante : rien d'autre à faire
+  if [[ $TAILSCALE -eq 1 && $# -eq 1 && -f "$DATA_DIR/config.json" ]]; then setup_tailscale; exit 0; fi
   banner
   detect_system
   install_packages
@@ -676,7 +826,9 @@ main() {
   pull_model
   configure
   install_sandbox
+  setup_https
   install_service
+  setup_tailscale
   summary
 }
 

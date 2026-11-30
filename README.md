@@ -54,7 +54,8 @@ curl -fsSL …/install.sh | sudo bash -s -- --yes --model qwen2.5:7b --port 8765
 ```
 
 Options : `--model`, `--port`, `--password`, `--panel on|off`, `--voice on|off`, `--whisper small`,
-`--ollama-url http://gpu-box:11434` (Ollama sur une autre machine), `--dir /opt/jarvis`, `--yes`.
+`--ollama-url http://gpu-box:11434` (Ollama sur une autre machine), `--dir /opt/jarvis`, `--yes`,
+`--https jarvis.mondomaine.fr` (HTTPS automatique), `--tailscale` (voir *Utiliser Jarvis hors de chez soi*).
 
 ### Windows (serveur sur un PC Windows)
 
@@ -73,6 +74,8 @@ jarvis token "PC du salon"      # nouveau jeton pour un client PC
 jarvis passwd                   # changer le mot de passe du panel
 jarvis model qwen2.5:14b        # télécharger et activer un autre modèle
 jarvis update | uninstall
+jarvis https jarvis.mondomaine.fr  # HTTPS avec Caddy et Let's Encrypt (accès hors de chez soi)
+jarvis tailscale                   # installer Tailscale (réseau privé, sans ouvrir de port)
 ```
 
 ### Serveur sans carte graphique (beaucoup de RAM, pas de GPU)
@@ -138,10 +141,53 @@ La *fenêtre de contexte* ne doit pas être agrandie « au cas où ». Selon la 
    Répondez au menu (modèle, port, mot de passe). À la fin, l'installeur affiche l'adresse du panel et un **jeton** pour le PC.
 3. **Ouvrir le panel** : `http://IP-DU-SERVEUR:8765`. Allez dans *Client PC* pour télécharger `Jarvis.exe` et créer d'autres jetons.
 4. **Brancher le PC** : lancez `Jarvis.exe`, puis dans ⚙ indiquez l'adresse `http://IP-DU-SERVEUR:8765` et le jeton.
-5. **Accès depuis l'extérieur** (facultatif). Le plus simple et le plus sûr est un VPN privé comme [Tailscale](https://tailscale.com) : installez-le sur le serveur et sur le PC, puis utilisez l'adresse Tailscale du serveur. Pour une adresse publique, utilisez du HTTPS obligatoirement, avec Caddy ou Nginx + Let's Encrypt, ou un Cloudflare Tunnel. Renseignez-la ensuite dans *Paramètres > Adresse publique*. N'ouvrez jamais le port 8765 en HTTP sur Internet.
+5. **Accès depuis l'extérieur** (facultatif) : Tailscale (`sudo jarvis tailscale`) ou HTTPS sur votre domaine (`sudo jarvis https jarvis.mondomaine.fr`). Pas à pas dans *Utiliser Jarvis hors de chez soi* ci-dessous. N'ouvrez jamais le port 8765 en HTTP sur Internet.
 6. **Sécuriser** : choisissez un mot de passe du panel solide (`jarvis passwd`), et un jeton par PC, révocable dans *Client PC*.
 
-Vos données (réglages, comptes connectés, conversations, fichiers) sont dans `/var/lib/jarvis` : sauvegardez ce dossier. Le code, lui, est dans `/opt/jarvis` et se remplace à chaque mise à jour.
+Vos données (réglages, comptes connectés, conversations, fichiers) sont dans `/var/lib/jarvis` : la page *Sauvegardes* du panel les archive chaque jour (voir plus bas). Le code, lui, est dans `/opt/jarvis` et se remplace à chaque mise à jour.
+
+### Utiliser Jarvis hors de chez soi (téléphone en 4G/5G)
+
+Chez vous, le téléphone parle à Jarvis par le Wi-Fi (`http://192.168.x.x:8765`). Dehors, il lui faut un chemin sûr
+jusqu'au serveur. Deux solutions, à choisir selon votre cas. N'ouvrez jamais le port 8765 sur Internet : il est en HTTP simple.
+
+**Solution A — Tailscale (la plus simple, aucun port à ouvrir, aucun nom de domaine)**
+
+1. Sur le serveur : `sudo jarvis tailscale` (ou `--tailscale` pendant l'installation). Tailscale est installé, rien n'est connecté à votre place.
+2. Toujours sur le serveur : `sudo tailscale up`, ouvrez le lien affiché et connectez-vous à **votre** compte Tailscale (gratuit pour un usage personnel).
+3. Sur le téléphone : installez l'appli **Tailscale** (Play Store) et connectez-vous avec le même compte.
+4. Dans l'appli Jarvis, adresse du serveur : `http://<nom-du-serveur>:8765` (ou l'adresse `100.x.y.z` donnée par `tailscale ip -4`).
+
+Seuls vos appareils connectés à votre compte voient Jarvis. Pour du HTTPS dans ce réseau privé :
+`sudo tailscale serve --bg 8765`, puis indiquez l'adresse `https://<nom>.<réseau>.ts.net` dans *Paramètres > Adresse publique*.
+
+**Solution B — votre nom de domaine en HTTPS (accessible partout, utile aussi pour les webhooks WhatsApp, Slack…)**
+
+1. **Un nom de domaine** : par exemple `jarvis.mondomaine.fr` (chez votre registraire), ou un sous-domaine gratuit d'un service de DNS dynamique (DuckDNS…) si l'IP de votre box change.
+2. **Le DNS** : créez un enregistrement `A` de ce nom vers l'IP publique de votre box (et `AAAA` pour l'IPv6 si vous l'utilisez).
+3. **La box** : redirigez les ports **80 et 443** (TCP) vers l'IP locale du serveur. Le port 8765 reste fermé.
+4. **Le serveur** :
+   ```bash
+   sudo jarvis https jarvis.mondomaine.fr
+   # ou pendant l'installation : … | sudo bash -s -- --https jarvis.mondomaine.fr
+   ```
+   L'installeur met en place **Caddy** devant Jarvis. Caddy obtient et renouvelle tout seul le certificat Let's Encrypt. Le flux de la voix en continu (`/api/chat/stream`) passe sans mise en tampon, donc Jarvis parle dès sa première phrase. L'adresse publique de Jarvis est réglée au passage : liens de connexion Google/Microsoft, appairage de l'appli mobile.
+5. **Vérifier** : ouvrez `https://jarvis.mondomaine.fr` depuis le téléphone en 4G. Le certificat est obtenu à la première visite ; si ça échoue, vérifiez le DNS et la redirection des ports, puis `journalctl -u caddy`.
+6. **Le téléphone** : dans l'appli Jarvis, adresse `https://jarvis.mondomaine.fr`. Elle fonctionne alors chez vous comme dehors.
+
+Un Caddyfile existant est conservé : le site de Jarvis y est simplement importé (`/etc/caddy/jarvis.caddy`). Si le Caddyfile était celui d'origine du paquet, il est remplacé, et l'ancien est gardé dans `/etc/caddy/Caddyfile.avant-jarvis`.
+
+### Sauvegardes et restauration
+
+Page **Sauvegardes** du panel :
+
+- **Sauvegarder maintenant**, et une **sauvegarde automatique chaque jour** à l'heure de votre choix (3 h 30 par défaut). Les 7 dernières sauvegardes automatiques sont gardées (réglable). Les sauvegardes manuelles restent jusqu'à ce que vous les supprimiez.
+- **Contenu** : réglages, base (conversations, journal, rapports), mémoires, jetons, comptes connectés, validations, minuteurs, tâches. En option : les projets de code et de 3D, et les fichiers lus. La base est copiée par l'API de sauvegarde de SQLite, donc l'archive est cohérente même si Jarvis travaille pendant ce temps.
+- **Exclus**, car retéléchargés ou recréés tout seuls : Blender installé, modèles Whisper, voix, dépendances des projets (`node_modules`, environnements Python), images Docker, fichiers temporaires.
+- **Télécharger** l'archive pour la garder ailleurs que sur le serveur (clé USB, autre PC). Elle **contient vos secrets** (mot de passe chiffré, jetons, comptes connectés) : ne la partagez pas.
+- **Restaurer** depuis une sauvegarde de la liste ou depuis un fichier `.zip` envoyé. L'archive est d'abord vérifiée : une archive piégée, avec des chemins `../`, est refusée sans rien écrire. Une **sauvegarde de sécurité** de l'état actuel est faite avant. La restauration s'applique au **redémarrage de Jarvis** (bouton *Redémarrer maintenant*). Ensuite, le mot de passe du panel et les appareils connectés sont ceux de la sauvegarde.
+
+Seule une session du panel peut créer, télécharger ou restaurer une sauvegarde, jamais un jeton d'API. Les archives sont rangées dans `data/backups` (`/var/lib/jarvis/backups` sous Linux).
 
 ### Mises à jour en un clic
 
@@ -310,7 +356,7 @@ Jarvis existe aussi sur votre téléphone Android. On y retrouve la boule animé
 - **Joindre** : le trombone propose une photo, l'appareil photo ou un fichier. Jarvis le lit comme sur le panel.
 - **Affichage** : « montre-moi la vidéo de… » ouvre la vidéo dans l'application. Les pages web s'ouvrent dans le navigateur du téléphone.
 - **Mises à jour** : quand le serveur propose une APK plus récente, l'application affiche **Nouvelle version → Installer**.
-- **Réseau** : le téléphone doit être sur le même Wi-Fi que le serveur. Depuis l'extérieur, utilisez une adresse publique HTTPS (reverse-proxy) ou un VPN, par exemple Tailscale ou WireGuard.
+- **Réseau** : le téléphone doit être sur le même Wi-Fi que le serveur. Depuis l'extérieur, voir *Utiliser Jarvis hors de chez soi* (Tailscale, ou HTTPS avec `sudo jarvis https <domaine>`).
 
 **Compiler l'APK** (sur le PC de développement : Node.js, JDK 21, SDK Android 35)
 
@@ -321,6 +367,7 @@ mobile\build.ps1 -Install   # puis installation sur le téléphone branché en U
 
 - **Version** : elle vient de `mobile/package.json`. Augmentez-la avant chaque nouvelle version : les téléphones comparent ce numéro pour proposer la mise à jour.
 - **Clé de signature** : elle est créée au premier build dans `%USERPROFILE%\.jarvis\android\` et n'est jamais dans le dépôt. **Sauvegardez ce dossier** : sans cette clé, Android refusera d'installer une nouvelle version par-dessus l'ancienne. Il faudrait alors désinstaller l'application.
+  `mobile\backup-key.ps1 -Destination E:\` (clé USB, disque externe) en crée une archive datée et vérifiée. La clé n'est ni déplacée ni modifiée. Tant que ce n'est pas fait, `build.ps1` affiche un avertissement. L'archive contient aussi le mot de passe de la clé : gardez-la hors ligne. Pour restaurer, extrayez-la dans `%USERPROFILE%\.jarvis\`.
 - **Livraison** : l'APK est commitée avec le serveur. Chaque serveur la reçoit donc avec ses mises à jour (bouton du panel ou `sudo jarvis update`).
 
 ### Piloter les autres applications (téléphone et PC)

@@ -50,7 +50,8 @@ npx cap sync android
 if ($LASTEXITCODE) { throw "cap sync a échoué" }
 
 # ---- clé de signature : créée une fois, gardée HORS du dépôt (à sauvegarder : sans elle, plus de mise à jour possible)
-$ksDir = Join-Path $env:USERPROFILE ".jarvis\android"
+# dossier de la clé : JARVIS_ANDROID_KEY_DIR si défini (tests, autre emplacement), sinon %USERPROFILE%\.jarvis\android
+$ksDir = if ($env:JARVIS_ANDROID_KEY_DIR) { $env:JARVIS_ANDROID_KEY_DIR } else { Join-Path $env:USERPROFILE ".jarvis\android" }
 $ks = Join-Path $ksDir "jarvis-release.jks"
 $props = Join-Path $ksDir "keystore.properties"
 if (-not (Test-Path $ks)) {
@@ -63,6 +64,19 @@ if (-not (Test-Path $ks)) {
     if ($LASTEXITCODE) { throw "Création de la clé de signature impossible" }
     [IO.File]::WriteAllText($props, "storePassword=$pw`nkeyAlias=jarvis`n")
     Write-Host "Nouvelle clé de signature : $ks  (SAUVEGARDEZ ce dossier)" -ForegroundColor Yellow
+}
+# rappel tant que la clé n'a pas été sauvegardée (repère écrit par backup-key.ps1), ou si elle a changé depuis
+$mark = Join-Path $ksDir "sauvegarde.json"
+$saved = $null
+if (Test-Path $mark) { try { $saved = Get-Content $mark -Raw | ConvertFrom-Json } catch { $saved = $null } }
+if (-not $saved -or $saved.sha256 -ne (Get-FileHash $ks -Algorithm SHA256).Hash.ToLower()) {
+    Write-Host ""
+    Write-Host "ATTENTION : la clé de signature ($ksDir) n'est pas sauvegardée." -ForegroundColor Yellow
+    Write-Host "Si elle est perdue, l'appli installée sur les téléphones ne pourra plus être mise à jour." -ForegroundColor Yellow
+    Write-Host "Sauvegardez-la : mobile\backup-key.ps1 -Destination <clé USB ou disque externe>" -ForegroundColor Yellow
+    Write-Host ""
+} else {
+    Write-Host "Clé de signature sauvegardée le $($saved.date)"
 }
 $kv = @{}
 Get-Content $props | ForEach-Object { if ($_ -match '^(\w+)=(.*)$') { $kv[$Matches[1]] = $Matches[2] } }

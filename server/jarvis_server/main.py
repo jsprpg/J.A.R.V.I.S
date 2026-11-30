@@ -31,6 +31,8 @@ from . import websearch
 from . import mobile
 from . import timers
 from .routes_units import router as units_router
+from .routes_backup import router as backup_router
+from . import backup
 from .reports import generate_report, scheduler
 
 WEB_DIR = BASE_DIR / "web"
@@ -45,6 +47,7 @@ async def lifespan(app: FastAPI):
     digest_task = asyncio.create_task(maildigest.loop())
     files_task = asyncio.create_task(fileslib.worker())
     timers_task = asyncio.create_task(timers.loop())
+    backup_task = asyncio.create_task(backup.loop())     # sauvegarde automatique quotidienne
     from .goalmode import resume_on_boot
     goals_task = asyncio.create_task(resume_on_boot())   # objectifs en cours repris
     from .studio3d import auto_install_on_boot
@@ -59,6 +62,7 @@ async def lifespan(app: FastAPI):
     digest_task.cancel()
     files_task.cancel()
     timers_task.cancel()
+    backup_task.cancel()
     warm_task.cancel()
     from .studio3d import studio as _studio3d
     _studio3d.stop()                      # Blender du serveur arrêté avec Jarvis
@@ -73,6 +77,7 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=r"^(https?|capacitor)://lo
                    allow_credentials=False, allow_methods=["GET", "POST", "PUT", "DELETE"],
                    allow_headers=["Authorization", "Content-Type"])
 app.include_router(units_router)          # canal en direct, minuteurs, unités de code et 3D, Studio
+app.include_router(backup_router)         # sauvegardes et restauration (panel uniquement)
 
 
 @app.middleware("http")

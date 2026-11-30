@@ -9,7 +9,11 @@ import sys
 
 def cmd_run(args) -> None:
     import uvicorn
-    from .config import config
+    from .config import DATA_DIR, config
+    from .restore import apply_pending
+    if apply_pending(DATA_DIR):         # restauration préparée dans le panel : appliquée avant d'ouvrir la base
+        config.load()
+        print("Sauvegarde restaurée (compte rendu : data/.restore-result.json)")
     host = args.host or config.data["host"]
     port = args.port or config.data["port"]
     import os
@@ -47,6 +51,8 @@ def cmd_setup(args) -> None:
         patch["think"] = {"default": None, "on": True, "off": False}.get(args.think, args.think)
     if args.keep_alive:
         patch["keep_alive"] = args.keep_alive
+    if args.public_url is not None:                 # adresse publique (HTTPS) : liens OAuth, appli mobile
+        patch["public_url"] = args.public_url.strip().rstrip("/")
     if patch:
         config.update(patch)
     if args.password:
@@ -102,6 +108,7 @@ def main(argv=None) -> None:
                    help="réflexion des modèles « thinking » (off ou low conseillé sur CPU)")
     s.add_argument("--keep-alive", help="durée de maintien du modèle en mémoire (ex. 10m, 1h)")
     s.add_argument("--create-token", metavar="NOM")
+    s.add_argument("--public-url", metavar="URL", help="adresse publique, ex. https://jarvis.exemple.fr (vide = aucune)")
     s.set_defaults(func=cmd_setup)
 
     t = sub.add_parser("token", help="Crée un jeton API pour un client PC")
