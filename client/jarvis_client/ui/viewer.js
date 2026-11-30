@@ -546,6 +546,8 @@
     $('#opener').classList.add('hidden');
     api().pick_files().then((paths) => (paths || []).forEach((p) => open({ path: p })));
   };
+  $('#opener-code').onclick = () => { $('#opener').classList.add('hidden'); open({ studio: 'code', title: 'Studio code' }); };
+  $('#opener-3d').onclick = () => { $('#opener').classList.add('hidden'); open({ studio: '3d', title: 'Studio 3D' }); };
   $('#tab-back').onclick = () => document.body.classList.toggle('show-side');
   document.addEventListener('keydown', (e) => {
     if (!tabs.length) return;

@@ -1,8 +1,11 @@
 """Pont Jarvis ↔ Blender : exécuté DANS Blender (blender.exe --python bridge.py).
 
-Écoute sur 127.0.0.1 (port et clé fournis par le logiciel Jarvis via les variables d'environnement) et exécute les
-commandes dans le fil principal de Blender (minuteur bpy.app.timers). Une commande = une ligne JSON
+Écoute sur 127.0.0.1 (port et clé fournis via les variables d'environnement) et exécute les commandes dans le fil
+principal de Blender : par le minuteur bpy.app.timers quand Blender a une fenêtre (logiciel PC), ou par une boucle
+bloquante en mode sans écran (blender -b, unité 3D du serveur). Une commande = une ligne JSON
 {"token", "op", "args"} ; réponse = une ligne JSON {"ok", "result" | "error"}.
+
+Fichier partagé : client/jarvis_client/blender/bridge.py et server/jarvis_server/blender_bridge.py sont identiques.
 """
 import ast
 import contextlib
@@ -874,9 +877,67 @@ def op_python(args):
         or "Code exécuté."
 
 
+def op_preview(args):
+    """Aperçu rapide pour l'affichage en direct : image (Workbench, sinon Cycles à faibles échantillons) + modèle glb."""
+    sc = bpy.context.scene
+    img = str(args.get("image") or "")
+    glb = str(args.get("glb") or "")
+    res = args.get("resolution") or [960, 540]
+    out = {"text": "", "files": []}
+    meshes = [o for o in sc.objects if o.type in ("MESH", "CURVE", "FONT", "SURFACE", "META") and o.visible_get()]
+    if img:
+        prev = (sc.render.engine, sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage,
+                sc.render.filepath, sc.camera)
+        cam = _auto_camera(str(args.get("view") or "iso"), res)
+        added_light = _ensure_light()
+        _soft_world()
+        sc.render.resolution_x, sc.render.resolution_y = int(res[0]), int(res[1])
+        sc.render.resolution_percentage = 100
+        sc.render.image_settings.file_format = "JPEG"
+        sc.render.filepath = img
+        engines = [str(args.get("engine") or "workbench"), "cycles"]
+        last = None
+        for name in engines:
+            sc.render.engine = _engine(name)
+            if sc.render.engine == "BLENDER_WORKBENCH":
+                with contextlib.suppress(Exception):
+                    sc.display.shading.light = "STUDIO"
+                    sc.display.shading.color_type = "MATERIAL"
+                    sc.display.shading.show_shadows = True
+                    sc.display.shading.show_cavity = True
+            elif sc.render.engine == "CYCLES":
+                with contextlib.suppress(Exception):
+                    sc.cycles.samples = int(args.get("samples") or 12)
+                    sc.cycles.use_denoising = True
+                    sc.cycles.device = "CPU"
+            try:
+                bpy.ops.render.render(write_still=True)
+                if os.path.exists(img):
+                    out["files"].append(img)
+                    out["text"] = f"aperçu {sc.render.engine}"
+                    break
+            except Exception as e:           # pas de contexte OpenGL sur un serveur sans écran : on passe à Cycles
+                last = e
+        else:
+            out["text"] = f"aperçu impossible : {last}"
+        sc.render.engine, sc.render.resolution_x, sc.render.resolution_y = prev[0], prev[1], prev[2]
+        sc.render.resolution_percentage, sc.render.filepath = prev[3], prev[4]
+        if cam is not prev[5] and prev[5] is not None:
+            sc.camera = prev[5]
+        if added_light:
+            pass                             # le soleil ajouté reste : la scène est éclairée pour les rendus suivants
+    if glb:
+        if meshes:
+            _op(bpy.ops.export_scene.gltf, filepath=glb, export_format="GLB", use_selection=False)
+            if os.path.exists(glb):
+                out["files"].append(glb)
+        out["text"] += f", {len(meshes)} objet(s)"
+    return out
+
+
 OPS = {"ping": lambda a: f"Blender {bpy.app.version_string} prêt", "scene": op_scene, "add": op_add,
        "edit": op_edit, "render": op_render, "export": op_export, "import": op_import, "file": op_file,
-       "python": op_python}
+       "python": op_python, "preview": op_preview}
 
 
 # ----- serveur ------------------------------------------------------------------------------------------
@@ -943,7 +1004,16 @@ def _clear_default_cube():
     return None
 
 
-if PORT and TOKEN:
+if PORT and TOKEN and bpy.app.background:
+    # Mode sans écran (unité 3D du serveur) : pas de boucle d'événements, les commandes s'exécutent ici même.
+    threading.Thread(target=_serve, daemon=True, name="jarvis-bridge").start()
+    _clear_default_cube()
+    print(f"[Jarvis] pont sans écran actif sur 127.0.0.1:{PORT}", flush=True)
+    while True:
+        req, box, done = INBOX.get()
+        box["resp"] = _execute(req)
+        done.set()
+elif PORT and TOKEN:
     threading.Thread(target=_serve, daemon=True, name="jarvis-bridge").start()
     bpy.app.timers.register(_clear_default_cube, first_interval=0.1)
     bpy.app.timers.register(_pump, persistent=True)

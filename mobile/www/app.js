@@ -388,6 +388,7 @@ function openViewer(title, html, ext = '') {
 async function applyAction(a) {
   if (a.type === 'close') return closeOverlays();
   if (a.type !== 'open') return;
+  if (a.studio) return toast(`Suivez le travail en direct dans le Studio ${a.studio === '3d' ? '3D' : 'code'} (logiciel PC ou panel web).`, '', 5000);
   if (a.url) {
     const id = youtubeId(a.url);
     if (id) {
@@ -483,6 +484,55 @@ $('#attach').onclick = () => $('#file-input').click();
 $('#file-input').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
 document.addEventListener('visibilitychange', () => { if (document.hidden && rec) rec.stop(); });
 
+// ---------------------------------------------------------------- minuteurs : sonnerie quand l'appli est ouverte
+let ringing = null, watching = false;
+function beep() {
+  try {
+    const c = ctx(), t = c.currentTime;
+    for (const [f, d] of [[880, 0], [1175, 0.18], [880, 0.36]]) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.frequency.value = f; o.connect(g); g.connect(c.destination);
+      g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.3, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.16);
+      o.start(t + d); o.stop(t + d + 0.17);
+    }
+  } catch {}
+  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+}
+function showRing(ev) {
+  hideRing();
+  const el = document.createElement('div');
+  el.className = 'ring';
+  el.innerHTML = '<div class="ring-ico">⏰</div><div class="ring-text"><b></b><span></span></div><div class="ring-btns"><button class="btn" data-s>+5 min</button><button class="btn primary" data-x>Arrêter</button></div>';
+  $('b', el).textContent = ev.label || 'Minuteur';
+  $('span', el).textContent = ev.say || (ev.task ? 'Jarvis exécute la consigne programmée…' : '');
+  document.body.appendChild(el);
+  ringing = { id: ev.id, el, timer: setInterval(beep, 1800), said: false };
+  beep();
+  const act = (what) => { api(`/api/timers/${ev.id}/${what}`, { json: what === 'snooze' ? { minutes: 5 } : {} }).catch(() => {}); hideRing(); };
+  $('[data-x]', el).onclick = () => act('stop');
+  $('[data-s]', el).onclick = () => act('snooze');
+  if (ev.say) setTimeout(() => { if (ringing && ringing.id === ev.id) say(ev.say); }, 2000);
+}
+function hideRing() { if (ringing) { clearInterval(ringing.timer); ringing.el.remove(); ringing = null; } }
+async function watchTimers() {
+  if (watching) return;
+  watching = true;
+  let seq = null;
+  while (token) {
+    try {
+      if (seq === null) seq = (await api('/api/live?since=999999999&timeout=0', { timeout: 10000 })).seq;
+      const d = await api(`/api/live?since=${seq}&topics=timer`, { timeout: 40000 });
+      seq = d.seq;
+      for (const ev of d.events) {
+        if (ev.type === 'ring') showRing(ev);
+        else if (ev.type === 'result') { if (ringing && ringing.id === ev.id) $('span', ringing.el).textContent = ev.say; add('assistant', `${ev.label} : ${ev.say}`, 'consigne programmée'); if (!busy) say(ev.say); }
+        else if (ev.type === 'stopped' && ringing && ringing.id === ev.id) hideRing();
+      }
+    } catch { await new Promise((r) => setTimeout(r, 5000)); }
+  }
+  watching = false;
+}
+
 // ---------------------------------------------------------------- démarrage
 async function startMain() {
   $('#pair').classList.add('hidden');
@@ -500,6 +550,7 @@ async function startMain() {
   }
   await loadHistory();
   checkUpdate();
+  watchTimers();
   if (status && store.get('autolisten', false)) setTimeout(listen, 400);
 }
 

@@ -48,6 +48,8 @@ const ICONS = {
   slides: '<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M2 4h20M12 16v5M8 21l4-5 4 5"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
+  code: '<path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
 };
@@ -57,6 +59,8 @@ const NAV = [
   ['dashboard', 'Tableau de bord', 'dashboard'],
   ['mail', 'Rapport des e-mails', 'mail'],
   ['chat', 'Parler à Jarvis', 'chat'],
+  ['timers', 'Minuteurs', 'timer'],
+  ['studio', 'Studio code & 3D', 'code'],
   ['files', 'Fichiers & vidéos', 'clip'],
   ['models', 'Modèles IA', 'models'],
   ['integrations', 'Intégrations', 'plug'],
@@ -187,10 +191,13 @@ async function boot() {
   try { await api('/api/auth/me'); } catch { return; }
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
-  $('#nav').innerHTML = NAV.map(([id, label, ic]) => `<a href="#${id}" data-page="${id}">${icon(ic)}${label}</a>`).join('');
+  $('#nav').innerHTML = NAV.map(([id, label, ic]) => id === 'studio'
+    ? `<a href="/studio/" target="_blank" rel="noopener" data-page="studio">${icon(ic)}${label} ↗</a>`
+    : `<a href="#${id}" data-page="${id}">${icon(ic)}${label}</a>`).join('');
   if (!orbs.side) orbs.side = new JarvisOrb($('#side-orb'), { particles: 20 });
   await refreshStatus().catch(() => {});
   route();
+  watchTimers();
   // nouvelle version disponible ? (vérification en arrière-plan, en cache côté serveur)
   api('/api/update').then((u) => {
     const c = u.last_check || {};
@@ -1451,6 +1458,116 @@ VIEWS.clients = async (root) => {
   $$('[data-revoke]').forEach((b) => (b.onclick = () => { if (confirm('Révoquer ce jeton ? Le PC associé sera déconnecté.')) guard(b, async () => { await api('/api/tokens/' + b.dataset.revoke, { method: 'DELETE' }); route(); }); }));
 };
 
+// ---------------------------------------------------------------- minuteurs (page + sonnerie partout dans le panel)
+const JOURS_FR = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+const fmtLeft = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h} h ${String(m).padStart(2, '0')} min` : `${m}:${String(x).padStart(2, '0')}`; };
+
+let ring = null;
+function ringBeep() {
+  try {
+    const ctx = ring.ctx = ring.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = ctx.currentTime;
+    for (const [f, d] of [[880, 0], [1175, 0.18], [880, 0.36]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.25, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.16);
+      o.start(t + d); o.stop(t + d + 0.17);
+    }
+  } catch {}
+}
+function showRing(ev) {
+  hideRing();
+  const el = document.createElement('div');
+  el.className = 'ring-box';
+  el.innerHTML = `<div class="ring-ico">${icon('timer')}</div><div class="ring-text"><b>${esc(ev.label || 'Minuteur')}</b><span>${esc(ev.say || (ev.task ? 'Jarvis exécute la consigne programmée…' : ''))}</span></div>
+    <button class="btn" data-snooze>+5 min</button><button class="btn primary" data-stop>Arrêter</button>`;
+  document.body.appendChild(el);
+  ring = { id: ev.id, el, timer: setInterval(ringBeep, 1600) };
+  ringBeep();
+  $('[data-stop]', el).onclick = () => { api(`/api/timers/${ev.id}/stop`, { method: 'POST', json: {} }).catch(() => {}); hideRing(); };
+  $('[data-snooze]', el).onclick = () => { api(`/api/timers/${ev.id}/snooze`, { method: 'POST', json: { minutes: 5 } }).catch(() => {}); hideRing(); };
+}
+function hideRing() { if (ring) { clearInterval(ring.timer); ring.el.remove(); ring.ctx && ring.ctx.close(); ring = null; } }
+
+let timerWatch = false;
+async function watchTimers() {
+  if (timerWatch) return;
+  timerWatch = true;
+  let seq = null;
+  for (;;) {
+    try {
+      if (seq === null) seq = (await api('/api/live?since=999999999&timeout=0')).seq;
+      const d = await api(`/api/live?since=${seq}&topics=timer`);
+      seq = d.seq;
+      for (const ev of d.events) {
+        if (ev.type === 'ring') showRing(ev);
+        else if (ev.type === 'result' && ring && ring.id === ev.id) $('.ring-text span', ring.el).textContent = ev.say;
+        else if (ev.type === 'result') toast(`${ev.label} : ${ev.say.slice(0, 200)}`);
+        else if (ev.type === 'stopped' && ring && ring.id === ev.id) hideRing();
+        else if (ev.type === 'changed') window.dispatchEvent(new Event('timers-changed'));
+      }
+    } catch (e) {
+      if (e.message === 'Session expirée') { timerWatch = false; return; }   // relancé par boot() après reconnexion
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+  }
+}
+
+VIEWS.timers = async (root) => {
+  const [data, cfg] = await Promise.all([api('/api/timers'), api('/api/config')]);
+  root.innerHTML = head('Minuteurs', 'Comptes à rebours, alarmes et rappels récurrents. Ils sonnent sur le logiciel PC, l’appli mobile et ici. Vous pouvez aussi les demander à Jarvis : « mets un minuteur de 10 minutes », « réveille-moi à 7 h », « tous les lundis à 9 h rappelle-moi la réunion ».') + `
+    <div class="grid g2">
+      <div class="card"><h2>Nouveau</h2>
+        <div class="seg-tabs" id="t-kind"><button data-k="minuteur" class="on">Minuteur</button><button data-k="alarme">Alarme</button><button data-k="recurrent">Rappel récurrent</button></div>
+        <div class="grid g2 form" style="margin-top:12px">
+          <label class="field" data-show="minuteur">Durée<input id="t-dur" placeholder="10 min, 1h30, 45 s" value="10 min"></label>
+          <label class="field" data-show="alarme recurrent">Heure<input id="t-time" placeholder="7h30" value="07:30"></label>
+          <label class="field" data-show="alarme">Date<input id="t-date" type="date"></label>
+          <div class="field" data-show="recurrent" style="grid-column: span 2">Jours<div class="row" style="flex-wrap:wrap;gap:10px;margin-top:6px">${JOURS_FR.map((j, i) => `<label class="check"><input type="checkbox" value="${j}" ${i < 5 ? 'checked' : ''}> ${j}</label>`).join('')}</div></div>
+          <label class="field">Nom<input id="t-label" placeholder="pâtes, réveil, médicament…"></label>
+          <label class="field">Message à dire (optionnel)<input id="t-say" placeholder="C’est l’heure de sortir les pâtes"></label>
+          <label class="field" style="grid-column: span 2">Consigne pour Jarvis (optionnel)<input id="t-task" placeholder="ex. résume mes e-mails importants, donne la météo du jour"><span class="help">Au moment voulu, Jarvis l’exécute et lit le résultat.</span></label>
+        </div>
+        <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="btn primary" id="t-add">${icon('plus')}Programmer</button></div>
+      </div>
+      <div class="card"><div class="card-head"><h2>En cours</h2></div><div id="t-list"></div>
+        <h3 style="margin:18px 0 8px">Prévenir aussi par</h3>
+        <div class="row" style="flex-wrap:wrap;gap:12px" id="t-notify">${(cfg.notifiers || []).map((n) => `<label class="check"><input type="checkbox" value="${esc(n.id)}" ${(data.notify || []).includes(n.id) ? 'checked' : ''}> ${esc(n.name)}</label>`).join('') || '<span class="muted small">Aucune intégration capable d’envoyer des notifications (Discord, Telegram, e-mail…).</span>'}</div>
+      </div>
+    </div>`;
+  let kind = 'minuteur';
+  const showKind = () => $$('[data-show]', root).forEach((el) => el.classList.toggle('hidden', !el.dataset.show.split(' ').includes(kind)));
+  $$('#t-kind button', root).forEach((b) => (b.onclick = () => { kind = b.dataset.k; $$('#t-kind button', root).forEach((x) => x.classList.toggle('on', x === b)); showKind(); }));
+  showKind();
+  let items = data.timers, base = Date.now();
+  const render = () => {
+    const now = Date.now();
+    $('#t-list', root).innerHTML = items.length ? items.map((t) => {
+      const left = t.status === 'actif' ? t.remaining - (now - base) / 1000 : t.remaining;
+      const what = t.kind === 'minuteur' ? `<span class="mono big-left">${t.ringing ? 'sonne !' : fmtLeft(left)}</span>${t.status === 'pause' ? ' <span class="badge warn">en pause</span>' : ''}`
+        : t.kind === 'recurrent' ? `${esc(t.days_text || '')} à ${esc(t.time)} · prochain ${esc(t.due_text)}` : `le ${esc(t.due_text)}`;
+      return `<div class="timer-row${t.ringing ? ' ringing' : ''}"><div style="flex:1"><b>${esc(t.label)}</b> <span class="muted small">${{ minuteur: 'minuteur', alarme: 'alarme', recurrent: 'rappel' }[t.kind]}</span><div>${what}</div>${t.task ? `<div class="small muted">Consigne : ${esc(t.task)}</div>` : t.say ? `<div class="small muted">« ${esc(t.say)} »</div>` : ''}</div>
+        ${t.kind === 'minuteur' && !t.ringing ? `<button class="btn sm" data-pause="${t.id}" data-resume="${t.status === 'pause' ? 1 : ''}">${t.status === 'pause' ? 'Reprendre' : 'Pause'}</button>` : ''}
+        <button class="btn sm danger" data-cancel="${t.id}">Annuler</button></div>`;
+    }).join('') : '<div class="list-empty">Aucun minuteur en cours.</div>';
+    $$('[data-cancel]', root).forEach((b) => (b.onclick = () => guard(b, () => api('/api/timers/' + b.dataset.cancel, { method: 'DELETE' }))));
+    $$('[data-pause]', root).forEach((b) => (b.onclick = () => guard(b, () => api(`/api/timers/${b.dataset.pause}/pause`, { method: 'POST', json: { resume: !!b.dataset.resume } }))));
+  };
+  const reload = async () => { const d = await api('/api/timers'); items = d.timers; base = Date.now(); render(); };
+  render();
+  const tick = setInterval(() => { if (items.some((t) => t.status === 'actif' && t.kind === 'minuteur')) render(); }, 1000);
+  window.addEventListener('timers-changed', reload);
+  $('#t-add', root).onclick = (e) => guard(e.currentTarget, async () => {
+    const body = { libelle: $('#t-label').value, message: $('#t-say').value, consigne: $('#t-task').value };
+    if (kind === 'minuteur') body.duree = $('#t-dur').value;
+    else { body.heure = $('#t-time').value; if (kind === 'alarme' && $('#t-date').value) body.date = $('#t-date').value; if (kind === 'recurrent') body.jours = $$('[data-show="recurrent"] input:checked', root).map((c) => c.value); }
+    await api('/api/timers', { json: body });
+    toast('Programmé', 'success'); reload();
+  });
+  $$('#t-notify input', root).forEach((c) => (c.onchange = () => guard(null, () => api('/api/config', { method: 'PUT', json: { timers: { notify: $$('#t-notify input:checked', root).map((x) => x.value) } } }))));
+  return () => { clearInterval(tick); window.removeEventListener('timers-changed', reload); };
+};
+
 // ---------------------------------------------------------------- appli mobile (Android)
 const loadQR = () => window.qrcode ? Promise.resolve() : new Promise((res, rej) => {
   const s = document.createElement('script');
@@ -1700,6 +1817,7 @@ VIEWS.settings = async (root) => {
       <div class="row small muted" style="margin-top:10px">${Object.values(voices.engines).map((e) => `<span class="badge ${e.installed ? (e.local ? 'good' : 'warn') : ''}">${esc(e.label)}${e.installed ? '' : ' — non installé'}</span>`).join('')}</div>
     </div>
     ${webCard(cfg.web || {})}
+    ${unitsCard(cfg)}
     <div class="card"><div class="card-head"><h2>Mot de passe du panel</h2></div>
       <form class="grid g3 form" id="pw-form"><input type="password" id="pw-cur" placeholder="Mot de passe actuel" autocomplete="current-password"><input type="password" id="pw-new" placeholder="Nouveau mot de passe" autocomplete="new-password"><button class="btn primary">Changer</button></form></div>`;
   $('#save-gen').onclick = (e) => guard(e.currentTarget, async () => {
@@ -1736,7 +1854,44 @@ VIEWS.settings = async (root) => {
   });
   $('#pw-form').onsubmit = (e) => { e.preventDefault(); guard(null, async () => { await api('/api/auth/password', { method: 'PUT', json: { current: $('#pw-cur').value, new: $('#pw-new').value } }); toast('Mot de passe modifié', 'success'); e.target.reset(); }); };
   bindWebCard(root);
+  bindUnitsCard(root, cfg);
 };
+
+// Unités Code & 3D : modèles dédiés, exécution, Blender du serveur
+function unitsCard(cfg) {
+  const c = cfg.code || {}, s = cfg.studio3d || {};
+  return `<div class="card" id="units-card"><div class="card-head"><h2>Unités Code &amp; 3D</h2><a class="btn" href="/studio/" target="_blank" rel="noopener">${icon('code')}Ouvrir le Studio</a><button class="btn primary" id="save-units">Enregistrer</button></div>
+    <p class="help">Deux IA spécialisées travaillent sur le serveur : l’unité de code écrit des programmes dans des projets (data/code) et l’unité 3D construit des scènes dans Blender sans écran (data/studio3d). On les regarde travailler en direct dans le Studio, depuis le panel ou le logiciel PC. Chacune peut utiliser son propre modèle.</p>
+    <div class="grid g3 form">
+      <label class="field">Modèle de l’IA de code<select id="u-code-model"><option value="">Modèle de Jarvis</option></select><span class="help">Un modèle « coder » (ex. qwen2.5-coder, qwen3-coder) écrit mieux le code.</span></label>
+      <label class="field">Durée max d’une commande (s)<input id="u-code-timeout" type="number" min="5" max="600" value="${+c.exec_timeout || 60}"><span class="help">L’exécution s’active projet par projet, dans le Studio.</span></label>
+      <label class="check"><input type="checkbox" id="u-code-think" ${c.think ? 'checked' : ''}> Réflexion longue (plus lent)</label>
+      <label class="field">Modèle de l’IA 3D<select id="u-3d-model"><option value="">Modèle de Jarvis</option></select><span class="help">Un modèle avec vision vérifie mieux ses constructions.</span></label>
+      <label class="field">Blender du serveur<input id="u-3d-blender" value="${esc(s.blender_path || '')}" placeholder="détection automatique"><span class="help" id="u-3d-found"></span></label>
+      <label class="field">Aperçu en direct<select id="u-3d-engine">${[['workbench', 'Workbench (rapide)'], ['cycles', 'Cycles (réaliste, lent sur CPU)'], ['eevee', 'EEVEE (carte graphique)']].map(([v, l]) => `<option value="${v}" ${(s.preview_engine || 'workbench') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="check"><input type="checkbox" id="u-3d-on" ${s.enabled !== false ? 'checked' : ''}> Unité 3D activée</label>
+      <label class="check"><input type="checkbox" id="u-3d-python" ${s.allow_python ? 'checked' : ''}> Scripts Python bpy (bac à sable)</label>
+      <label class="check"><input type="checkbox" id="u-3d-think" ${s.think ? 'checked' : ''}> Réflexion longue (plus lent)</label>
+    </div></div>`;
+}
+function bindUnitsCard(root, cfg) {
+  if (!$('#units-card', root)) return;
+  api('/api/models').then((m) => {
+    const names = (m.installed || []).map((x) => x.name || x.model).filter(Boolean);
+    for (const [sel, cur] of [['#u-code-model', cfg.code?.model], ['#u-3d-model', cfg.studio3d?.model]]) {
+      $(sel, root).innerHTML += names.map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
+    }
+  }).catch(() => {});
+  api('/api/3d/status').then((s) => { $('#u-3d-found', root).textContent = s.blender ? 'Trouvé : ' + s.blender : 'Introuvable : installez Blender sur le serveur (installeur Linux, option 3D).'; }).catch(() => {});
+  $('#save-units', root).onclick = (e) => guard(e.currentTarget, async () => {
+    await api('/api/config', { method: 'PUT', json: {
+      code: { model: $('#u-code-model').value, exec_timeout: +$('#u-code-timeout').value || 60, think: $('#u-code-think').checked },
+      studio3d: { model: $('#u-3d-model').value, blender_path: $('#u-3d-blender').value.trim(), preview_engine: $('#u-3d-engine').value,
+        enabled: $('#u-3d-on').checked, allow_python: $('#u-3d-python').checked, think: $('#u-3d-think').checked },
+    } });
+    toast('Enregistré', 'success');
+  });
+}
 
 // Recherche web libre : moteurs dans l'ordre d'essai, instance SearXNG optionnelle, test en direct
 const WEB_ENGINES = [['searxng', 'SearXNG (votre instance)'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['wikipedia', 'Wikipédia']];

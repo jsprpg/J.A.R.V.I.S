@@ -375,6 +375,8 @@ class Viewer:
 
     def resolve(self, spec: dict) -> dict:
         try:
+            if spec.get("studio"):
+                return self._studio(spec)
             if spec.get("path"):
                 return self._local(spec)
             if spec.get("file"):
@@ -385,6 +387,18 @@ class Viewer:
             log.exception("Ouverture impossible")
             return {"mode": "error", "title": spec.get("title") or "Erreur", "error": str(e)}
         return {"mode": "error", "title": "Rien à afficher", "error": "Rien à afficher."}
+
+    def _studio(self, spec: dict) -> dict:
+        """Studio du serveur (unité de code ou 3D) : page du serveur, jeton passé hors de l'adresse envoyée."""
+        srv = self.server()
+        if not srv:
+            return {"mode": "error", "title": "Studio", "error": "Serveur non configuré (⚙)."}
+        unit = "3d" if spec.get("studio") == "3d" else "code"
+        query = f"unit={unit}" + (f"&p={quote(str(spec['project']))}" if spec.get("project") else "")
+        url = f"{srv.url}/studio/?embed=1&{query}#token={quote(srv.token)}"
+        title = spec.get("title") or ("Studio 3D" if unit == "3d" else "Studio code")
+        return {"key": f"studio:{unit}", "mode": "web", "kind": "web", "title": title, "url": url, "frame": True,
+                "start": 0, "page": 0}
 
     def _common(self, key: str, title: str, kind: str, **kw) -> dict:
         return {"key": key, "title": title, "kind": kind, **kw}

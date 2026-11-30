@@ -11,6 +11,7 @@ import webview
 
 from . import __version__, selfupdate, settings as cfg
 from .server import JarvisServer, ServerError
+from .timerwatch import TimerWatch
 from .viewer import LocalServer, Viewer
 from .voice import UI, VoiceEngine, list_input_devices, list_local_voices
 
@@ -30,6 +31,7 @@ class Api:
     def __init__(self):
         self._window: webview.Window | None = None
         self._engine: VoiceEngine | None = None
+        self._timers: TimerWatch | None = None
         self._viewer: Viewer | None = None
         self._narrow: tuple[int, int] | None = None
         self._settings = cfg.load()
@@ -129,6 +131,12 @@ class Api:
 
         threading.Thread(target=work, daemon=True, name="jarvis-update").start()
 
+    def timer_action(self, tid: str, what: str) -> dict:
+        """Bandeau de sonnerie : arrêter (stop) ou repousser de 5 minutes (snooze)."""
+        if not self._timers:
+            return {"ok": False}
+        return self._timers.action(str(tid), "snooze" if what == "snooze" else "stop")
+
     def open_panel(self) -> None:
         webbrowser.open(self._settings.get("server_url", ""))
 
@@ -215,6 +223,7 @@ def main() -> None:
 
     engine = VoiceEngine(s, UI(call_js))
     api._engine = engine
+    api._timers = TimerWatch(engine, UI(call_js))
     if local:
         api._viewer = Viewer(local, lambda: engine.server, engine.local_paths)
     started = {"done": False}
@@ -250,6 +259,7 @@ def main() -> None:
         if not started["done"]:
             started["done"] = True
             engine.start()
+            api._timers.start()                  # sonneries des minuteurs (canal en direct)
             if selfupdate.frozen():
                 import threading
                 threading.Thread(target=watch_updates, daemon=True, name="jarvis-update-watch").start()

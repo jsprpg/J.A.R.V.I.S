@@ -293,3 +293,19 @@ p.help { font-size: 12px; color: var(--text-muted); margin: 6px 0 0; }
 .qr-box { width: 168px; flex: none; background: #fff; border-radius: 10px; padding: 4px; }
 .qr-box svg { display: block; width: 100%; height: auto; }
 .pair-code { font: 600 40px/1.1 var(--mono, ui-monospace, monospace); letter-spacing: 6px; color: var(--accent); margin: 4px 0 6px; }
+
+/* Minuteurs : sonnerie affichée partout dans le panel, liste avec compte à rebours */
+.ring-box { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 200; display: flex; align-items: center; gap: 14px;
+  background: var(--surface-2); border: 1px solid rgba(34, 211, 238, .55); border-radius: 14px; padding: 12px 16px; min-width: 360px; max-width: 92vw;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .5), 0 0 24px rgba(34, 211, 238, .25); animation: ring-in .25s ease-out; }
+.ring-box .ring-ico svg { width: 30px; height: 30px; color: var(--accent); animation: ring-shake .6s infinite; }
+.ring-box .ring-text { flex: 1; display: flex; flex-direction: column; }
+.ring-box .ring-text span { color: var(--text-secondary); font-size: 13px; }
+@keyframes ring-in { from { opacity: 0; transform: translate(-50%, -10px); } }
+@keyframes ring-shake { 25% { transform: rotate(-12deg); } 75% { transform: rotate(12deg); } }
+.seg-tabs { display: inline-flex; background: var(--surface-1); border: 1px solid var(--border); border-radius: 9px; padding: 2px; }
+.seg-tabs button { border: 0; background: transparent; color: var(--text-secondary); padding: 6px 14px; border-radius: 7px; cursor: pointer; font: inherit; }
+.seg-tabs button.on { background: var(--surface-3); color: var(--accent); }
+.timer-row { display: flex; align-items: center; gap: 8px; padding: 10px 4px; border-bottom: 1px solid var(--border); }
+.timer-row.ringing { background: rgba(34, 211, 238, .08); }
+.big-left { font-size: 20px; color: var(--accent); }

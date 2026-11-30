@@ -137,6 +137,30 @@ document.addEventListener('dragover', (e) => {
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('dropping', 'drop-viewer'); });
 document.addEventListener('drop', () => document.body.classList.remove('dropping', 'drop-viewer'));
 $('#btn-panel').onclick = () => api() && api().open_panel();
+$('#btn-studio-code').onclick = () => window.jarvisViewer && window.jarvisViewer.open({ studio: 'code', title: 'Studio code' });
+$('#btn-studio-3d').onclick = () => window.jarvisViewer && window.jarvisViewer.open({ studio: '3d', title: 'Studio 3D' });
+
+// ---- minuteurs : bandeau de sonnerie (le carillon et la voix viennent du logiciel)
+const rings = {};
+Object.assign(window.jarvis, {
+  timerRing(ev) {
+    const el = document.createElement('div');
+    el.className = 'ring-box';
+    el.innerHTML = '<div class="ring-ico">⏰</div><div class="ring-text"><b></b><span></span></div><button class="btn small" data-s>+5 min</button><button class="btn small primary" data-x>Arrêter</button>';
+    el.querySelector('b').textContent = ev.label || 'Minuteur';
+    el.querySelector('span').textContent = ev.say || (ev.task ? 'Jarvis exécute la consigne programmée…' : '');
+    el.querySelector('[data-x]').onclick = () => { api() && api().timer_action(ev.id, 'stop'); jarvis.timerStopped(ev.id); };
+    el.querySelector('[data-s]').onclick = () => { api() && api().timer_action(ev.id, 'snooze'); jarvis.timerStopped(ev.id); };
+    document.body.appendChild(el);
+    rings[ev.id] = el;
+  },
+  timerResult(ev) {
+    const el = rings[ev.id];
+    if (el) el.querySelector('span').textContent = ev.say;
+    jarvis.addMessage('assistant', `${ev.label} : ${ev.say}`, 'consigne programmée');
+  },
+  timerStopped(id) { const el = rings[id]; if (el) { el.remove(); delete rings[id]; } },
+});
 $('#update-go').onclick = () => { $('#update-go').disabled = true; jarvis.updateProgress(0, 'Téléchargement de la mise à jour…'); api().install_update(); };
 $('#update-close').onclick = () => $('#update-bar').classList.add('hidden');
 $('#update-check').onclick = async () => {

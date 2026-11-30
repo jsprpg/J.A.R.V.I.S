@@ -6,10 +6,10 @@
     "semantic_hash": "143de8c78f810a3c4da17d48f5796f00"
   },
   "client/jarvis_client/__init__.py": {
-    "mtime": 1795964507.1257117,
-    "seen": 1796023113.0840955,
-    "ast_hash": "43f20f8023e001bc1262fd3453fe9bd7",
-    "semantic_hash": "43f20f8023e001bc1262fd3453fe9bd7"
+    "mtime": 1796025535.1025913,
+    "seen": 1796025634.7286773,
+    "ast_hash": "0b7b0984ab3bc257e5e4d451c5547051",
+    "semantic_hash": ""
   },
   "client/jarvis_client/__main__.py": {
     "mtime": 1795893111.5206006,
@@ -18,10 +18,10 @@
     "semantic_hash": "ae552b0071c363cd8e359eb6c6d436fb"
   },
   "client/jarvis_client/app.py": {
-    "mtime": 1795964536.736805,
-    "seen": 1796023113.0852792,
-    "ast_hash": "b9cf7428053a31988608578061478865",
-    "semantic_hash": "b9cf7428053a31988608578061478865"
+    "mtime": 1796025323.386796,
+    "seen": 1796025634.7286773,
+    "ast_hash": "eaf9d25f7e37c600d603c7c0ce0ccdbc",
+    "semantic_hash": ""
   },
   "client/jarvis_client/blender3d.py": {
     "mtime": 1795961786.8295095,
@@ -30,10 +30,10 @@
     "semantic_hash": "2bd613b421ff4dd8582a75db1df0dee8"
   },
   "client/jarvis_client/blender/bridge.py": {
-    "mtime": 1795962108.5626204,
-    "seen": 1796023113.0852792,
-    "ast_hash": "c37c431b0d529ef9e0634396c18da975",
-    "semantic_hash": "c37c431b0d529ef9e0634396c18da975"
+    "mtime": 1796023981.602522,
+    "seen": 1796025634.7286773,
+    "ast_hash": "b5ed23580f1cff9aab74479643c0e3c7",
+    "semantic_hash": ""
   },
   "client/jarvis_client/selfupdate.py": {
     "mtime": 1795964507.2438369,
@@ -54,10 +54,10 @@
     "semantic_hash": "db7f8f003354823db305948506590245"
   },
   "client/jarvis_client/ui/app.js": {
-    "mtime": 1795964536.739812,
-    "seen": 1796023113.0852792,
-    "ast_hash": "7cebf5ec7561018931ae4c57b94ffd7e",
-    "semantic_hash": "7cebf5ec7561018931ae4c57b94ffd7e"
+    "mtime": 1796025323.3883038,
+    "seen": 1796025634.7286773,
+    "ast_hash": "61baf2048d29f1c40d197531e3df0140",
+    "semantic_hash": ""
   },
   "client/jarvis_client/ui/model3d.js": {
     "mtime": 1795961209.1229856,
@@ -72,23 +72,22 @@
     "semantic_hash": "ee229fc31578cc3b2f39b28aceae46e2"
   },
   "client/jarvis_client/ui/style.css": {
-    "mtime": 1795964536.739812,
-    "seen": 1796023113.0868382,
-    "ast_hash": "33eb7bc3cc1047d529dddb8b61b27110",
-    "semantic_hash": "33eb7bc3cc1047d529dddb8b61b27110",
-    "ast_empty": true
+    "mtime": 1796025331.4043846,
+    "seen": 1796025634.7286773,
+    "ast_hash": "79404cdd06851e2b7f6a952e6c122d37",
+    "semantic_hash": ""
   },
   "client/jarvis_client/ui/viewer.js": {
-    "mtime": 1795961242.2178226,
-    "seen": 1796023113.0868382,
-    "ast_hash": "65974cd82689932be1c187ac8bbd9353",
-    "semantic_hash": "65974cd82689932be1c187ac8bbd9353"
+    "mtime": 1796025279.7528422,
+    "seen": 1796025634.7286773,
+    "ast_hash": "4936443f305f98be44733ee8991b2088",
+    "semantic_hash": ""
   },
   "client/jarvis_client/viewer.py": {
-    "mtime": 1795961251.001951,
-    "seen": 1796023113.0868382,
-    "ast_hash": "3a3da0797e4c34385e205fe3d8824aee",
-    "semantic_hash": "3a3da0797e4c34385e205fe3d8824aee"
+    "mtime": 1796025279.7552774,
+    "seen": 1796025634.7286773,
+    "ast_hash": "8d5b162c0e28a5bd2ab5331b41b36470",
+    "semantic_hash": ""
   },
   "client/jarvis_client/voice.py": {
     "mtime": 1795962132.9833949,
@@ -121,10 +120,10 @@
     "semantic_hash": "1a8492f5cd39ebe24dc6930709638ed3"
   },
   "install.sh": {
-    "mtime": 1795969748.2608724,
-    "seen": 1796023113.0878413,
-    "ast_hash": "4be5c6b717edfc7528cd6c7e2373e2e7",
-    "semantic_hash": "4be5c6b717edfc7528cd6c7e2373e2e7"
+    "mtime": 1796025395.4493668,
+    "seen": 1796025634.7286773,
+    "ast_hash": "c4df0d889c7c60d647a19771c820e938",
+    "semantic_hash": ""
   },
   "mobile/android/app/build.gradle": {
     "mtime": 1795978100.0285456,
@@ -133,8 +132,8 @@
     "semantic_hash": "6cc948a9f7f9f65f39b32d25391ceeff"
   },
   "mobile/android/app/capacitor.build.gradle": {
-    "mtime": 1795981247.5513277,
-    "seen": 1796023113.0878413,
+    "mtime": 1796025540.6107357,
+    "seen": 1796025634.7286773,
     "ast_hash": "b863e425fbde80251bd3c68ac8ccba02",
     "semantic_hash": "b863e425fbde80251bd3c68ac8ccba02"
   },
@@ -163,8 +162,8 @@
     "semantic_hash": "edcd663b51acb2986e22ef151e00036f"
   },
   "mobile/android/capacitor.settings.gradle": {
-    "mtime": 1795981247.5513277,
-    "seen": 1796023113.088845,
+    "mtime": 1796025540.6107357,
+    "seen": 1796025634.7286773,
     "ast_hash": "455ebb7f9fe84a6974da6bdae43097c2",
     "semantic_hash": "455ebb7f9fe84a6974da6bdae43097c2"
   },
@@ -194,35 +193,34 @@
     "ast_empty": true
   },
   "mobile/package.json": {
-    "mtime": 1795976970.9196365,
-    "seen": 1796023113.0898447,
-    "ast_hash": "0483abc799900fc8e19e45a97f2fca58",
-    "semantic_hash": "0483abc799900fc8e19e45a97f2fca58"
+    "mtime": 1796025535.1372323,
+    "seen": 1796025634.7286773,
+    "ast_hash": "e2342dd359799378a794c2c8a1cd2a0b",
+    "semantic_hash": ""
   },
   "mobile/www/app.js": {
-    "mtime": 1795981148.7564516,
-    "seen": 1796023113.0898447,
-    "ast_hash": "0a635c41d5c188ba53ec7aef5c8a024a",
-    "semantic_hash": "0a635c41d5c188ba53ec7aef5c8a024a"
+    "mtime": 1796025351.1014988,
+    "seen": 1796025634.7286773,
+    "ast_hash": "dfb23ed9533a9a395e502683dcaecd7f",
+    "semantic_hash": ""
   },
   "mobile/www/style.css": {
-    "mtime": 1795981148.5985737,
-    "seen": 1796023113.0898447,
-    "ast_hash": "7128fb2688ddd0448331bfae3c7a31dc",
-    "semantic_hash": "7128fb2688ddd0448331bfae3c7a31dc",
-    "ast_empty": true
+    "mtime": 1796025351.1030052,
+    "seen": 1796025634.7286773,
+    "ast_hash": "c07fd152735e963f8a61811e23342c8b",
+    "semantic_hash": ""
   },
   "mobile/www/version.js": {
-    "mtime": 1795981243.0505524,
-    "seen": 1796023113.0898447,
-    "ast_hash": "48d7b60d0967d1e002d35de874044914",
-    "semantic_hash": "48d7b60d0967d1e002d35de874044914"
+    "mtime": 1796025536.7931533,
+    "seen": 1796025634.7286773,
+    "ast_hash": "be17ce693765c4f7556a0ab18ce1f159",
+    "semantic_hash": ""
   },
   "server/jarvis_server/__init__.py": {
-    "mtime": 1795981295.7547245,
-    "seen": 1796023113.0898447,
-    "ast_hash": "89eb223c1f3db91589d6345bda274d51",
-    "semantic_hash": "89eb223c1f3db91589d6345bda274d51"
+    "mtime": 1796025535.0682576,
+    "seen": 1796025634.7286773,
+    "ast_hash": "dffa89321305e4b7d6fb3813ff9498ce",
+    "semantic_hash": ""
   },
   "server/jarvis_server/__main__.py": {
     "mtime": 1795977032.4751916,
@@ -231,10 +229,10 @@
     "semantic_hash": "74c6ec9a16d54bf83d9af30a6fd2f147"
   },
   "server/jarvis_server/assistant.py": {
-    "mtime": 1795977076.456817,
-    "seen": 1796023113.0898447,
-    "ast_hash": "b02831bac32634b6443a7085d241437c",
-    "semantic_hash": "b02831bac32634b6443a7085d241437c"
+    "mtime": 1796025618.2026346,
+    "seen": 1796025634.7286773,
+    "ast_hash": "e507e494fbf81c2794a1e55e3b7f007f",
+    "semantic_hash": ""
   },
   "server/jarvis_server/auth.py": {
     "mtime": 1795891992.9121995,
@@ -249,10 +247,10 @@
     "semantic_hash": "89b77fd0adf75945d5e98f591636d017"
   },
   "server/jarvis_server/config.py": {
-    "mtime": 1795974347.4136825,
-    "seen": 1796023113.0911133,
-    "ast_hash": "1e2ed112cbc4bd573e68ddac5c368aaf",
-    "semantic_hash": "1e2ed112cbc4bd573e68ddac5c368aaf"
+    "mtime": 1796024931.818144,
+    "seen": 1796025634.7286773,
+    "ast_hash": "669c0d0de31f17d0dc360099e884f65d",
+    "semantic_hash": ""
   },
   "server/jarvis_server/db.py": {
     "mtime": 1795915167.9063058,
@@ -399,10 +397,10 @@
     "semantic_hash": "6a7f0bf44460aa9ef21e7fe3902431fe"
   },
   "server/jarvis_server/main.py": {
-    "mtime": 1795978137.4641159,
-    "seen": 1796023113.0951772,
-    "ast_hash": "e8a8f0ceef106997daba4b5cc710f889",
-    "semantic_hash": "e8a8f0ceef106997daba4b5cc710f889"
+    "mtime": 1796024124.7856567,
+    "seen": 1796025634.7286773,
+    "ast_hash": "dbcb8ea5b85b8a26bc237a40f9a5735e",
+    "semantic_hash": ""
   },
   "server/jarvis_server/mobile.py": {
     "mtime": 1795977044.5552704,
@@ -411,11 +409,10 @@
     "semantic_hash": "23f489742c91b85e0b91bf004d090b2e"
   },
   "server/jarvis_server/mobile/Jarvis.apk.json": {
-    "mtime": 1795981287.3878825,
-    "seen": 1796023113.0951772,
-    "ast_hash": "9a9103fd5788fdf80dfe53270e5e3513",
-    "semantic_hash": "9a9103fd5788fdf80dfe53270e5e3513",
-    "ast_empty": true
+    "mtime": 1796025566.688092,
+    "seen": 1796025634.7286773,
+    "ast_hash": "26e52aeb159aeb79bacd8529e9ced569",
+    "semantic_hash": ""
   },
   "server/jarvis_server/oauth.py": {
     "mtime": 1795898013.8458722,
@@ -442,10 +439,10 @@
     "semantic_hash": "27d05a3aa358a3a966f5925792a6f9e4"
   },
   "server/jarvis_server/web/app.js": {
-    "mtime": 1795977116.1931534,
-    "seen": 1796023113.0967293,
-    "ast_hash": "ca3fb2b1a4c7bdc7edc44f75ffa651f6",
-    "semantic_hash": "ca3fb2b1a4c7bdc7edc44f75ffa651f6"
+    "mtime": 1796025239.3328204,
+    "seen": 1796025634.7286773,
+    "ast_hash": "3433af050f9a732362320b38714df8c0",
+    "semantic_hash": ""
   },
   "server/jarvis_server/web/orb.js": {
     "mtime": 1795892876.0252664,
@@ -454,16 +451,315 @@
     "semantic_hash": "ee229fc31578cc3b2f39b28aceae46e2"
   },
   "server/jarvis_server/web/style.css": {
-    "mtime": 1795977117.9874432,
-    "seen": 1796023113.0967293,
-    "ast_hash": "1d23fea32e078cad5bb25ba3a431a521",
-    "semantic_hash": "1d23fea32e078cad5bb25ba3a431a521",
-    "ast_empty": true
+    "mtime": 1796025212.2205637,
+    "seen": 1796025634.7286773,
+    "ast_hash": "485c6054c16d31cfe47ea379e671f137",
+    "semantic_hash": ""
   },
   "server/jarvis_server/websearch.py": {
     "mtime": 1795974524.1104095,
     "seen": 1796023113.0967293,
     "ast_hash": "d663f58f06be9e0a6f0920b30399a75e",
     "semantic_hash": "d663f58f06be9e0a6f0920b30399a75e"
+  },
+  ".claude/settings.json": {
+    "mtime": 1796023182.763838,
+    "seen": 1796025634.7286773,
+    "ast_hash": "2571da7632ad5939ff72262d73056154",
+    "semantic_hash": ""
+  },
+  "client/jarvis_client/timerwatch.py": {
+    "mtime": 1796025301.0587122,
+    "seen": 1796025634.7286773,
+    "ast_hash": "84ee79e5ddc61a05fc78f7c09de89a60",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/agents.py": {
+    "mtime": 1796025023.9522574,
+    "seen": 1796025634.7286773,
+    "ast_hash": "5689da497d81d5ecc70c6dfc9e300f30",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/blender_bridge.py": {
+    "mtime": 1796023981.6610427,
+    "seen": 1796025634.7286773,
+    "ast_hash": "b5ed23580f1cff9aab74479643c0e3c7",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/blender_tools.py": {
+    "mtime": 1796024019.489146,
+    "seen": 1796025634.7286773,
+    "ast_hash": "482357518a9718ee9400317c1cc3e135",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/bus.py": {
+    "mtime": 1796023728.7131426,
+    "seen": 1796025634.7286773,
+    "ast_hash": "92b96104074a082c0afab58777826369",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/codeunit.py": {
+    "mtime": 1796025601.5947356,
+    "seen": 1796025634.7286773,
+    "ast_hash": "bb258f1ad83c0fbc8532bac7ee300f43",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/routes_units.py": {
+    "mtime": 1796024213.5661807,
+    "seen": 1796025634.7286773,
+    "ast_hash": "97e801f7e6220abe3938fb729e52d20b",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/studio3d.py": {
+    "mtime": 1796025424.2674565,
+    "seen": 1796025634.7286773,
+    "ast_hash": "b4f1347e7caff0ca435e4b95a749fde9",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/timers.py": {
+    "mtime": 1796023817.3323295,
+    "seen": 1796025634.7286773,
+    "ast_hash": "f22265a636b591d6ed5fa8008dd7f71d",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/web/studio/studio.css": {
+    "mtime": 1796024612.0706322,
+    "seen": 1796025634.7286773,
+    "ast_hash": "bbfd856557ee93b0f4b6f5894c06304a",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/web/studio/studio.js": {
+    "mtime": 1796024351.8552983,
+    "seen": 1796025634.7286773,
+    "ast_hash": "d239c56628eece40169addbc515f73ef",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/web/studio/viewer3d.js": {
+    "mtime": 1796024365.900659,
+    "seen": 1796025634.7286773,
+    "ast_hash": "ec91afe45c6076a4be841c094bd0e6e0",
+    "semantic_hash": ""
+  },
+  ".claude/CLAUDE.md": {
+    "mtime": 1796023175.426556,
+    "seen": 1796025634.7286773,
+    "ast_hash": "9b31786b637be3c13978bec4c2330752",
+    "semantic_hash": ""
+  },
+  "CLAUDE.md": {
+    "mtime": 1796023190.5240643,
+    "seen": 1796025634.7286773,
+    "ast_hash": "adcb35cee1d99e309f11b2fd4687a41c",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1796025626.6471999,
+    "seen": 1796025634.7286773,
+    "ast_hash": "b8213046d8c73947821fdd1cb19ef430",
+    "semantic_hash": ""
+  },
+  "client/jarvis_client/ui/index.html": {
+    "mtime": 1796025279.7528422,
+    "seen": 1796025634.7286773,
+    "ast_hash": "8d0af0ef46d56e1fdab9a8c2cdf94edc",
+    "semantic_hash": ""
+  },
+  "client/requirements.txt": {
+    "mtime": 1795962157.9116879,
+    "seen": 1796025634.7286773,
+    "ast_hash": "80eda3a83c0a2691b50c570793615186",
+    "semantic_hash": ""
+  },
+  "mobile/www/index.html": {
+    "mtime": 1795977159.789866,
+    "seen": 1796025634.7286773,
+    "ast_hash": "7f427062ae0b3a47cb7ec103ba70b846",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/web/index.html": {
+    "mtime": 1795892571.5093443,
+    "seen": 1796025634.7286773,
+    "ast_hash": "a58b5be0570d5260126aa00898a45681",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/web/studio/index.html": {
+    "mtime": 1796024261.4305634,
+    "seen": 1796025634.7286773,
+    "ast_hash": "14afb7ba9608af8ce31d77f2022d75ca",
+    "semantic_hash": ""
+  },
+  "server/requirements-voice.txt": {
+    "mtime": 1795897464.113564,
+    "seen": 1796025634.7286773,
+    "ast_hash": "bbfc41f766048765d71d8f61e5c4e71c",
+    "semantic_hash": ""
+  },
+  "server/requirements.txt": {
+    "mtime": 1795916318.0245862,
+    "seen": 1796025634.7286773,
+    "ast_hash": "4eea439f7cba345a918264e091c81afb",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/drawable-land-hdpi/splash.png": {
+    "mtime": 1795977334.0390878,
+    "seen": 1796025634.7286773,
+    "ast_hash": "b0cd63b34f30c1eaa33dd21b58d0bd71",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/drawable-land-mdpi/splash.png": {
+    "mtime": 1795977334.0991676,
+    "seen": 1796025634.7286773,
+    "ast_hash": "97c0ebbcace4f700ac5d440f76c69ec1",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/drawable-land-xhdpi/splash.png": {
+    "mtime": 1795977334.556868,
+    "seen": 1796025634.7286773,
+    "ast_hash": "42eb170378cfed2af8df42ea9e9a6b8c",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/drawable-land-xxhdpi/splash.png": {
+    "mtime": 1795977335.2953217,
+    "seen": 1796025634.7286773,
+    "ast_hash": "908eedacb64dc1bf1673aa898e3251ea",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/drawable-land-xxxhdpi/splash.png": {
+    "mtime": 1795977336.3863406,
+    "seen": 1796025634.7286773,
+    "ast_hash": "53e6e3f368aa60cb1296582ec03a64f3",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/drawable-port-hdpi/splash.png": {
+    "mtime": 1795977336.573632,
+    "seen": 1796025634.7286773,
+    "ast_hash": "1c16eba560fc811901e414e699e3fd95",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/drawable-port-mdpi/splash.png": {
+    "mtime": 1795977336.6459439,
+    "seen": 1796025634.7286773,
+    "ast_hash": "d266d13c5456326c01df090b8a4b40c3",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/drawable-port-xhdpi/splash.png": {
+    "mtime": 1795977337.1086197,
+    "seen": 1796025634.7286773,
+    "ast_hash": "049fff7243394117cae2c17339ff5437",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/drawable-port-xxhdpi/splash.png": {
+    "mtime": 1795977337.803243,
+    "seen": 1796025634.7286773,
+    "ast_hash": "ec548aef7467d6236172340102e54cb2",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/drawable-port-xxxhdpi/splash.png": {
+    "mtime": 1795977338.8068247,
+    "seen": 1796025634.7286773,
+    "ast_hash": "a4937e06ad9c155156b7dd6688d3e650",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/drawable/splash.png": {
+    "mtime": 1795977333.8572514,
+    "seen": 1796025634.7286773,
+    "ast_hash": "97c0ebbcace4f700ac5d440f76c69ec1",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-hdpi/ic_launcher.png": {
+    "mtime": 1795977333.662372,
+    "seen": 1796025634.7286773,
+    "ast_hash": "2eb4220e7807f73672cbd6952110b521",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png": {
+    "mtime": 1795977333.6593604,
+    "seen": 1796025634.7286773,
+    "ast_hash": "43aa5422b6832262ecd3cdf0e99d6b7c",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png": {
+    "mtime": 1795977333.6633787,
+    "seen": 1796025634.7286773,
+    "ast_hash": "9163c82d023455f181814390f8dbb446",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-mdpi/ic_launcher.png": {
+    "mtime": 1795977333.651333,
+    "seen": 1796025634.7286773,
+    "ast_hash": "d66dd4ba55dbcc5fbb4b96d17c5aace9",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png": {
+    "mtime": 1795977333.6493337,
+    "seen": 1796025634.7286773,
+    "ast_hash": "b355343fd62c7fa189a80d474d900b08",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png": {
+    "mtime": 1795977333.6518395,
+    "seen": 1796025634.7286773,
+    "ast_hash": "01c3d99af320369cbc5e90567f364d34",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png": {
+    "mtime": 1795977333.6794407,
+    "seen": 1796025634.7286773,
+    "ast_hash": "a76d4e92ccecf4c0231fd4f66d433092",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png": {
+    "mtime": 1795977333.6759136,
+    "seen": 1796025634.7286773,
+    "ast_hash": "0ba23b08b0892afd538c93633b61c679",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png": {
+    "mtime": 1795977333.6814415,
+    "seen": 1796025634.7286773,
+    "ast_hash": "85d8014253ccaaa2e0cc719c78dd691d",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png": {
+    "mtime": 1795977333.7143142,
+    "seen": 1796025634.7286773,
+    "ast_hash": "dd3763f9c405f1bb0e54ce05e797cdfd",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png": {
+    "mtime": 1795977333.7067878,
+    "seen": 1796025634.7286773,
+    "ast_hash": "55301b4d92d32c909b6cd01761139725",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png": {
+    "mtime": 1795977333.7173183,
+    "seen": 1796025634.7286773,
+    "ast_hash": "55187058ef460fce0733d83b5b2043d8",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png": {
+    "mtime": 1795977333.7776313,
+    "seen": 1796025634.7286773,
+    "ast_hash": "e008280c2c186457521b410155889299",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png": {
+    "mtime": 1795977333.765478,
+    "seen": 1796025634.7286773,
+    "ast_hash": "e3201c93ecafd65dc1a06b41dcbae99d",
+    "semantic_hash": ""
+  },
+  "mobile/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png": {
+    "mtime": 1795977333.7826643,
+    "seen": 1796025634.7286773,
+    "ast_hash": "603bcb727f7c415af64baebcc7f2cdee",
+    "semantic_hash": ""
+  },
+  "mobile/icon-512.png": {
+    "mtime": 1795977338.8898575,
+    "seen": 1796025634.7286773,
+    "ast_hash": "4092c71ead7ff3133340707914d33494",
+    "semantic_hash": ""
   }
 }

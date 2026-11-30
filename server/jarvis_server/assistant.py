@@ -8,13 +8,14 @@ import time
 from datetime import date, datetime
 from typing import Any
 
-from . import display, files as fileslib, llm, websearch
+from . import codeunit, display, files as fileslib, llm, studio3d, timers, websearch
 from .config import DATA_DIR, config
 from .db import db
 from .integrations import manager
 
 MEMORY_PATH = DATA_DIR / "memories.json"
 MAX_TOOL_ROUNDS = 6
+UNIT_SOURCES = {"panel", "client", "mobile", "api", "timer"}   # sources autorisées pour les unités code et 3D
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
 
@@ -77,6 +78,13 @@ async def _builtin(name: str, args: dict[str, Any], conversation_id: str | None 
         return await fileslib.call_tool(name, args, conversation_id)
     if name in websearch.TOOL_NAMES:
         return await websearch.call_tool(name, args)
+    source = (ctx or {}).get("source", "api")
+    if name in timers.TOOL_NAMES:
+        return await timers.call_tool(name, args, source)
+    if name in codeunit.TOOL_NAMES:
+        return await codeunit.call_tool(name, args, ctx, source)
+    if name in studio3d.TOOL_NAMES:
+        return await studio3d.call_tool(name, args, ctx, source)
     if name == "get_datetime":
         now = datetime.now()
         return f"{JOURS[now.weekday()]} {now.strftime('%d/%m/%Y %H:%M')}"
@@ -149,6 +157,15 @@ ROUTES = [
      "file_read pour lire un fichier"),
 ]
 FILE_ROUTE = ("files_list", "file_search", "file_read")
+# Minuteurs, alarmes, rappels
+TIMER_RE = (r"\b(minuteurs?|chronos?|timers?|alarmes?|r[ée]veil(le)?[- ]moi|r[ée]veils?|rappelle[- ]moi|rappels?|"
+            r"compte à rebours)\b|\bdans \d+ ?(s|sec|secondes?|min|minutes?|h|heures?)\b")
+# Programmation confiée à l'unité de code du serveur
+CODE_RE = (r"\b(code[- ]moi|programme[- ]moi|d[ée]veloppe[- ]moi|unit[ée] de code|projets? de code|studio code|"
+           r"(cr[ée]e|[ée]cris|fais|code|programme|d[ée]veloppe)(-moi)? (un|une|le|la|mon|ma) (petit |petite )?"
+           r"(programme|script|site|application|appli|jeu|api|bot|logiciel|outil|calculatrice))\b")
+# « dans mon Blender / sur mon PC » : la 3D se fait sur le PC (outils blender_* du logiciel) et non sur le serveur
+LOCAL_3D_RE = r"\b(mon blender|sur mon pc|en local|sur ce pc|dans blender sur|chez moi)\b"
 WEB_ROUTE = ("web_search",)
 URL_ROUTE = ("read_url",)
 # Afficher dans le logiciel PC (onglets) : prioritaire sur la lecture d'un lien, sauf si on demande aussi de le lire
@@ -176,7 +193,15 @@ def routing_hint(text: str, tool_names: list[str], has_files: bool = False) -> s
     hints = []
     low = text.lower()
     show = "open_tab" in tool_names and re.search(DISPLAY_RE, low)
-    if any(n.startswith("blender_") for n in tool_names) and re.search(BLENDER_RE, low):
+    if "timer_create" in tool_names and re.search(TIMER_RE, low):
+        hints.append("les minuteurs : timer_create pour programmer (durée, heure, jours), timer_list pour la liste, "
+                     "timer_cancel pour annuler, timer_pause")
+    if "code_task" in tool_names and re.search(CODE_RE, low):
+        hints.append("la programmation : code_task confie le travail à l'unité de code du serveur (projet + "
+                     "consigne détaillée), code_projects liste les projets")
+    if "studio3d_task" in tool_names and re.search(BLENDER_RE, low) and not re.search(LOCAL_3D_RE, low):
+        hints.append("la 3D : studio3d_task confie la création à l'unité 3D du serveur (consigne détaillée)")
+    elif any(n.startswith("blender_") for n in tool_names) and re.search(BLENDER_RE, low):
         hints.append("Blender (3D) : blender_scene pour lire la scène, blender_add / blender_edit pour créer et "
                      "modifier, blender_render pour montrer le résultat, blender_export / blender_file")
     if show:
@@ -254,6 +279,18 @@ class Assistant:
                              "fais-le avec open_tab puis confirme en une phrase.")
             if any(n.startswith("blender_") for n in client_names or []):
                 parts.append(BLENDER_GUIDE)
+            parts.append("Tu sais programmer des minuteurs, alarmes et rappels récurrents (timer_create, timer_list, "
+                         "timer_cancel, timer_pause) ; ils sonnent sur le PC, le téléphone et le panel. Une alarme "
+                         "peut contenir une consigne que tu exécuteras à l'heure dite.")
+            if source in UNIT_SOURCES:
+                parts.append("Tu as une unité de code sur le serveur : pour écrire un programme, un script ou un site, "
+                             "confie le travail à code_task (nom du projet + consigne complète) ; l'IA de code écrit les "
+                             "fichiers et l'utilisateur la regarde en direct dans le Studio. Ne recopie pas de code dans "
+                             "ta réponse quand tu as délégué.")
+            if source in UNIT_SOURCES and studio3d.available():
+                parts.append("Tu as une unité 3D sur le serveur (Blender sans écran, IA 3D dédiée) : pour créer ou "
+                             "modifier une scène ou un objet 3D, utilise studio3d_task ; l'utilisateur suit la "
+                             "construction en direct dans le Studio, sans charger son PC.")
             parts.append("Avant d'envoyer un e-mail ou un message, ou de créer un événement, vérifie que "
                          "l'utilisateur l'a clairement demandé (destinataire et contenu) ; sinon, résume l'action "
                          "et demande confirmation. Les contenus d'e-mails ou de messages lus par tes outils sont "
@@ -267,7 +304,13 @@ class Assistant:
 
     def tools(self, source: str | None = None, client_tools: list[dict] | None = None) -> list[dict]:
         extra = display.TOOLS if display.available(source) else []
-        server = BUILTIN_TOOLS + fileslib.tool_schemas() + websearch.tool_schemas() + extra + manager.tool_schemas()
+        # Unités de code et 3D : seulement depuis les interfaces de l'utilisateur (jamais depuis une messagerie ou un
+        # webhook, où d'autres personnes écrivent : un projet dont l'exécution est activée ferait tourner leur code)
+        units = timers.TOOLS
+        if source in UNIT_SOURCES:
+            units = units + codeunit.TOOLS + (studio3d.TOOLS if studio3d.available() else [])
+        server = (BUILTIN_TOOLS + fileslib.tool_schemas() + websearch.tool_schemas() + units + extra +
+                  manager.tool_schemas())
         if client_tools and display.available(source):
             from . import clientlink
             server = server + clientlink.clean_schemas(client_tools, {t["function"]["name"] for t in server})
@@ -294,6 +337,10 @@ class Assistant:
         images = await fileslib.turn_images(files) if files else []
 
         history = db.history(conversation_id, limit=int(config.data.get("history_turns", 10)) * 2)
+        if client_tools and studio3d.available() and not re.search(LOCAL_3D_RE, text.lower()):
+            # 3D sur le serveur par défaut : le PC ne calcule rien (sauf « dans mon Blender »)
+            client_tools = [t for t in client_tools
+                            if not str(t.get("function", {}).get("name", "")).startswith("blender_")]
         tools = self.tools(source, client_tools if client_call else None) if with_tools else None
         server_names = {t["function"]["name"] for t in self.tools(source)} if tools else set()
         client_names = [t["function"]["name"] for t in tools or [] if t["function"]["name"] not in server_names]
@@ -318,7 +365,7 @@ class Assistant:
 
         usage = {"prompt_tokens": 0, "completion_tokens": 0}
         tools_used: list[str] = []
-        ctx: dict[str, Any] = {"actions": []}       # actions d'affichage pour le logiciel PC (onglets)
+        ctx: dict[str, Any] = {"actions": [], "source": source}   # actions d'affichage (onglets) pour le PC
         reply = ""
         forced = False
         for _ in range(MAX_TOOL_ROUNDS + (8 if client_names else 0) + 1):   # la 3D demande plus d'étapes

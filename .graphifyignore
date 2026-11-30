@@ -23,3 +23,4 @@ mobile/package-lock.json
 # Divers
 .playwright-mcp/
 graphify-out/cache/
+server/jarvis_server/web/vendor/

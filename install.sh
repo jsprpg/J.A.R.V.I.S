@@ -19,6 +19,8 @@
 #    --cpu | --gpu        forcer la liste de modèles optimisés CPU (serveur sans carte
 #                         graphique) ou GPU ; par défaut selon le matériel détecté
 #    --yes                aucune question : valeurs par défaut
+#    --blender on|off     installer Blender sur le serveur pour l'unité 3D (~400 Mo)
+#    --blender-only       installer ou mettre à jour seulement Blender (ou : sudo jarvis blender)
 #    --update             mettre à jour une installation existante (code + dépendances
 #                         + redémarrage), sans rien demander : c'est ce que fait le
 #                         bouton « Mettre à jour » du panel (ou : sudo jarvis update)
@@ -32,7 +34,7 @@ DATA_DIR="/var/lib/jarvis"
 SERVICE_USER="jarvis"
 
 MODEL="" PORT="" PASSWORD="" PANEL="" VOICE="" WHISPER="" OLLAMA_URL="" ASSUME_YES=0 UPDATE_ONLY=0 NO_RESTART=0
-PROFILE="" CPU_TUNING=0
+PROFILE="" CPU_TUNING=0 BLENDER="" BLENDER_ONLY=0
 
 C0=$'\e[0m'; CB=$'\e[1m'; CC=$'\e[36m'; CG=$'\e[32m'; CY=$'\e[33m'; CR=$'\e[31m'; CD=$'\e[2m'
 say()  { printf '%s\n' "${CC}▸${C0} $*"; }
@@ -86,6 +88,8 @@ parse_args() {
       --ollama-url) OLLAMA_URL="$2"; shift 2 ;;
       --dir) INSTALL_DIR="$2"; shift 2 ;;
       --cpu) PROFILE="cpu"; shift ;;
+      --blender) BLENDER="$2"; shift 2 ;;
+      --blender-only) BLENDER_ONLY=1; BLENDER="on"; shift ;;
       --gpu) PROFILE="gpu"; shift ;;
       --yes|-y) ASSUME_YES=1; shift ;;
       --update) UPDATE_ONLY=1; ASSUME_YES=1; shift ;;
@@ -274,6 +278,20 @@ choose_options() {
     ask "Taille du modèle Whisper (tiny/base/small/medium/large-v3-turbo)" "$def"; WHISPER="$REPLY"
   fi
 
+  # --- Unité 3D : Blender sur le serveur ------------------------------------------
+  if [[ -z "$BLENDER" ]]; then
+    if [[ "$ARCH" != "x86_64" ]]; then
+      BLENDER="off"
+    else
+      echo
+      echo "  Unité 3D : une IA dédiée construit des scènes 3D dans Blender, ici sur le serveur (rien n'est"
+      echo "  calculé sur votre PC), et vous la regardez faire en direct dans le Studio."
+      local defb="o"; (( RAM_GB < 6 )) && defb="n"
+      ask "Installer Blender sur le serveur (~400 Mo) ? (o/n)" "$defb"
+      [[ "$REPLY" =~ ^[nN] ]] && BLENDER="off" || BLENDER="on"
+    fi
+  fi
+
   # --- Mot de passe -----------------------------------------------------------
   if [[ -z "$PASSWORD" ]]; then
     if [[ $ASSUME_YES -eq 1 ]]; then
@@ -289,6 +307,44 @@ choose_options() {
   printf '%s\n' "  Récapitulatif : panel ${CB}${PANEL}${C0} · modèle ${CB}${MODEL}${C0} · port ${CB}${PORT}${C0} · voix ${CB}${VOICE}${C0}${WHISPER:+ (whisper $WHISPER)}"
   ask "Lancer l'installation ? (o/n)" "o"
   if [[ "$REPLY" =~ ^[nN] ]]; then die "Installation annulée."; fi
+}
+
+# ----- Blender sans écran pour l'unité 3D (dernière version officielle, /opt/blender) ---------------------------
+install_blender() {
+  [[ "$BLENDER" == "on" ]] || return 0
+  if [[ "$(uname -m)" != "x86_64" ]]; then
+    warn "Blender officiel n'existe que pour x86_64 : unité 3D indisponible sur $(uname -m)."; return 0
+  fi
+  say "Installation de Blender pour l'unité 3D…"
+  if command -v apt-get >/dev/null; then
+    apt-get install -y -qq xz-utils libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6 \
+      libice6 libx11-6 libxext6 >/dev/null || warn "Bibliothèques graphiques de Blender incomplètes."
+  elif command -v dnf >/dev/null; then
+    dnf install -y -q xz mesa-libGL mesa-libEGL libXi libXxf86vm libXfixes libXrender libxkbcommon libSM >/dev/null || true
+  elif command -v pacman >/dev/null; then
+    pacman -Sy --noconfirm --needed xz libxi libxxf86vm libxfixes libxrender mesa libxkbcommon libsm >/dev/null || true
+  fi
+  local base="https://download.blender.org/release" dir file ver
+  dir="$(curl -fsSL "$base/" | grep -o 'Blender[0-9]*\.[0-9]*/' | sort -uV | tail -1)" \
+    || { warn "Liste des versions de Blender inaccessible : unité 3D non installée."; return 0; }
+  file="$(curl -fsSL "$base/$dir" | grep -o 'blender-[0-9.]*-linux-x64\.tar\.xz' | sort -uV | tail -1)"
+  [[ -n "$file" ]] || { warn "Archive Blender introuvable dans $base/$dir"; return 0; }
+  ver="${file%-linux-x64.tar.xz}"
+  if [[ -x "/opt/$ver/blender" ]]; then
+    ok "$ver déjà installé"
+  else
+    local tmp; tmp="$(mktemp -d)"
+    say "Téléchargement de $file…"
+    curl -fL --progress-bar -o "$tmp/$file" "$base/$dir$file" || { rm -rf "$tmp"; warn "Téléchargement de Blender impossible."; return 0; }
+    tar -xJf "$tmp/$file" -C /opt && mv "/opt/${file%.tar.xz}" "/opt/$ver" 2>/dev/null || true
+    rm -rf "$tmp"
+  fi
+  ln -sfn "/opt/$ver" /opt/blender
+  if /opt/blender/blender -b --factory-startup --version >/dev/null 2>&1; then
+    ok "Blender prêt : /opt/blender ($ver)"
+  else
+    warn "Blender installé mais ne démarre pas sans écran (bibliothèques manquantes ?) : voir /opt/blender/blender -b --version"
+  fi
 }
 
 setup_python() {
@@ -441,6 +497,7 @@ case "\${1:-help}" in
   model) [[ -n "\${2:-}" ]] || { echo "Usage : jarvis model <nom>"; exit 1; }
          ollama pull "\$2" && run_cli setup --model "\$2" && "\$0" restart ;;
   update) sudo bash "$INSTALL_DIR/install.sh" --update --dir "$INSTALL_DIR" ;;
+  blender) sudo bash "$INSTALL_DIR/install.sh" --blender-only && "\$0" restart ;;
   uninstall)
     read -rp "Supprimer Jarvis (le service et $INSTALL_DIR) ? Les données de $DATA_DIR sont conservées. [o/N] " r
     [[ "\$r" =~ ^[oO] ]] || exit 0
@@ -448,7 +505,7 @@ case "\${1:-help}" in
     sudo rm -f /etc/systemd/system/jarvis.service /etc/systemd/system/jarvis-update.service \\
       /etc/systemd/system/jarvis-update.path /usr/local/bin/jarvis
     sudo rm -rf "$INSTALL_DIR"; echo "Jarvis désinstallé." ;;
-  *) echo "Usage : jarvis {start|stop|restart|status|logs|token [nom]|passwd|config|model <nom>|update|uninstall}" ;;
+  *) echo "Usage : jarvis {start|stop|restart|status|logs|token [nom]|passwd|config|model <nom>|update|blender|uninstall}" ;;
 esac
 EOF
   chmod +x /usr/local/bin/jarvis
@@ -485,7 +542,8 @@ summary() {
   echo "    Adresse      : http://$ip:$PORT"
   echo "    Jeton        : ${CB}${CLIENT_TOKEN:-<jarvis token PC>}${C0}"
   echo
-  echo "  Commandes      : jarvis status | logs | restart | token | passwd | model <nom> | update"
+  [[ "$BLENDER" == "on" && -x /opt/blender/blender ]] && echo "  Unité 3D       : Blender installé (/opt/blender) — Studio : http://$ip:$PORT/studio/"
+  echo "  Commandes      : jarvis status | logs | restart | token | passwd | model <nom> | update | blender"
   echo "  ${CD}Pour WhatsApp / Instagram / Messenger / Slack (webhooks), exposez le serveur en HTTPS"
   echo "  (ex. Caddy, Nginx + Let's Encrypt, ou Cloudflare Tunnel).${C0}"
   echo
@@ -556,6 +614,7 @@ update_only() {
 main() {
   parse_args "$@"
   if [[ $UPDATE_ONLY -eq 1 ]]; then update_only "$@"; exit 0; fi
+  if [[ $BLENDER_ONLY -eq 1 ]]; then [[ $EUID -eq 0 ]] || die "Lancez avec sudo."; install_blender; exit 0; fi
   banner
   detect_system
   install_packages
@@ -563,6 +622,7 @@ main() {
   install_ollama
   choose_options
   setup_python
+  install_blender
   pull_model
   configure
   install_service

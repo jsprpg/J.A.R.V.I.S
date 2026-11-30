@@ -73,6 +73,24 @@ DEFAULTS: dict[str, Any] = {
         "accounts": [],           # vide = toutes les boîtes connectées
         "last_sent": "",
     },
+    "timers": {
+        "notify": [],                 # intégrations prévenues quand un minuteur sonne (Discord, Telegram…)
+    },
+    "code": {                         # unité de code : projets dans data/code/
+        "model": "",                  # vide = modèle de Jarvis
+        "exec_timeout": 60,           # durée maximale d'une commande (l'exécution s'active projet par projet)
+        "max_rounds": 40,
+        "think": False,               # réflexion longue du modèle (plus lent, parfois meilleur)
+    },
+    "studio3d": {                     # unité 3D : Blender sans écran sur le serveur
+        "enabled": True,
+        "model": "",                  # IA 3D dédiée ; vide = modèle de Jarvis
+        "blender_path": "",           # vide = détection (/opt/blender, Program Files, PATH)
+        "preview_engine": "workbench",  # aperçu en direct : workbench (rapide) ; repli automatique sur cycles
+        "allow_python": False,        # scripts bpy écrits par l'IA (bac à sable limité)
+        "max_rounds": 30,
+        "think": False,
+    },
     "updates": {
         "repo": "https://github.com/jsprpg/J.A.R.V.I.S",   # source si l'installation n'est pas un dépôt git
         "branch": "main",

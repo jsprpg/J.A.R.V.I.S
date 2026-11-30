@@ -8,6 +8,8 @@ aucune donnée n'est envoyée à un service d'IA externe.
 | **Serveur** (`server/`) | API, cerveau (Ollama + appel d'outils), mémoire, reconnaissance vocale (Whisper), synthèse vocale (Piper), intégrations, rapports journaliers, compteur de tokens |
 | **Panel web** | Tableau de bord, chat vocal avec la boule animée, **configurateur de modèles Ollama**, intégrations, rapports, historique, mémoire, jetons des PC |
 | **Client PC** (`client/` → `Jarvis.exe`) | Écoute « **Hey Jarvis** », enregistre la demande, affiche la **boule animée** qui réagit quand vous parlez et quand Jarvis répond |
+| **Studio** (`/studio/`) | Unité de code et unité 3D du serveur : des IA dédiées programment et modélisent, vous regardez en direct |
+| **Appli Android** (`mobile/`) | Chat, voix, photos, minuteurs, sur le téléphone |
 
 ```
  ┌──────────────── PC Windows ────────────────┐          ┌──────────────────── Serveur ─────────────────────┐
@@ -302,6 +304,43 @@ mobile\build.ps1 -Install   # puis installation sur le téléphone branché en U
 - **Version** : elle vient de `mobile/package.json`. Augmentez-la avant chaque nouvelle version : les téléphones comparent ce numéro pour proposer la mise à jour.
 - **Clé de signature** : elle est créée au premier build dans `%USERPROFILE%\.jarvis\android\` et n'est jamais dans le dépôt. **Sauvegardez ce dossier** : sans cette clé, Android refusera d'installer une nouvelle version par-dessus l'ancienne. Il faudrait alors désinstaller l'application.
 - **Livraison** : l'APK est commitée avec le serveur. Chaque serveur la reçoit donc avec ses mises à jour (bouton du panel ou `sudo jarvis update`).
+
+---
+
+## 3 ter. Minuteurs programmables
+
+Jarvis programme des **minuteurs** (« mets un minuteur de 10 minutes pour les pâtes »), des **alarmes** (« réveille-moi demain à 7 h ») et des **rappels récurrents** (« tous les lundis à 9 h, rappelle-moi la réunion »). Un minuteur peut aussi porter une **consigne** : à l'heure dite, Jarvis l'exécute et lit le résultat, par exemple « à 7 h 30 en semaine, donne-moi la météo et mes e-mails importants ».
+
+- **Où ça sonne** : dans le logiciel PC (bandeau, carillon, puis la voix de Jarvis), dans l'appli Android quand elle est ouverte (son et vibration) et dans le panel, sur n'importe quelle page. Les boutons **Arrêter** et **+5 min** sont disponibles partout.
+- **Page Minuteurs du panel** : création (durée, heure et date, jours de la semaine), liste avec le compte à rebours, pause, annulation, et choix des intégrations à prévenir en plus (Discord, Telegram, e-mail…).
+- **Fiabilité** : les minuteurs sont enregistrés dans `data/timers.json`. Après un redémarrage du serveur, un minuteur arrivé à échéance pendant l'arrêt sonne au retour. Une sonnerie oubliée s'éteint seule au bout de 5 minutes.
+
+## 3 quater. Studio : unités de code et de 3D sur le serveur
+
+Deux IA spécialisées travaillent **sur le serveur**, et vous les regardez faire en direct dans le **Studio**.
+
+- **Accès** :
+  - **Logiciel PC** : boutons `</>` et cube en haut de la fenêtre, ou ＋ → *Studio code* / *Studio 3D* dans les onglets. Le Studio s'ouvre dans un onglet.
+  - **Panel** : lien *Studio code & 3D*, ou l'adresse `http://serveur:8765/studio/`.
+  - **Par la voix** : « code-moi un jeu du serpent », « modélise une maison ». Jarvis confie alors le travail à l'unité concernée et ouvre l'onglet tout seul.
+- **Sécurité** : seules vos propres interfaces peuvent confier des tâches de code ou de 3D : le panel, le logiciel PC, l'appli mobile et l'API avec un jeton. Les messageries et les webhooks n'y ont pas accès, car d'autres personnes peuvent y écrire. Elles gardent en revanche les minuteurs.
+- **Modèle** : chaque unité peut utiliser son propre modèle, dans *Paramètres > Unités Code & 3D*. Par défaut, c'est celui de Jarvis. Un modèle « coder » (qwen2.5-coder, qwen3-coder…) écrit nettement mieux le code et les constructions 3D.
+
+### Unité de code
+
+- **Projets** : ils sont rangés sur le serveur dans `data/code/<projet>/`. Le Studio permet de les créer, renommer, décrire et mettre à la corbeille. On y gère aussi les fichiers et dossiers (créer, renommer, supprimer), et on peut télécharger un projet en zip.
+- **Écriture en direct** : quand l'IA écrit, le fichier s'ouvre et le texte apparaît comme tapé (option *suivre l'IA*). Vous pouvez écrire dans l'éditeur en même temps : l'enregistrement est automatique, et l'IA relit un fichier avant de le modifier. L'éditeur colore la syntaxe de Python, JavaScript, HTML, CSS et du shell.
+- **Discussion** : la colonne de droite sert à parler à l'IA de code du projet ouvert. Chaque étape s'y affiche : fichiers lus, écrits, commandes lancées.
+- **Exécution du code** : elle est **désactivée par défaut**. On l'active projet par projet avec le bouton *Exécution* (une confirmation est demandée), jamais par l'IA. Les commandes tournent dans le dossier du projet, 60 s au plus (réglable), avec la sortie en direct et un bouton *Arrêter*. Elles ont les mêmes droits que le service Jarvis sur la machine : ne l'activez que pour du code que vous acceptez de faire tourner sur le serveur.
+- **Suppressions** : un fichier supprimé va dans `.jarvis-trash/` du projet, et un projet supprimé dans `data/code/.corbeille/`. Rien n'est effacé définitivement par Jarvis.
+
+### Unité 3D
+
+- **Blender sans écran** : Blender tourne *sur le serveur*. Le PC et le téléphone n'affichent que le résultat, sans rien calculer.
+- **Affichage en direct** : après chaque modification, le Studio montre un **aperçu** (rendu Workbench, rapide, sans carte graphique) et une **vue 3D orientable** (souris : tourner, zoomer). L'activité de l'IA s'affiche aussi.
+- **Projets et exports** : les projets `.blend`, les rendus et les exports (glb, stl, obj, fbx…) sont rangés dans `data/studio3d/`, et téléchargeables depuis le Studio. Les boutons *Nouvelle scène*, *Ouvrir*, *Enregistrer* et *Arrêter Blender* (qui libère la mémoire) agissent directement.
+- **Installer Blender sur un serveur Linux** : l'installeur le propose (`--blender on`). Sur un serveur déjà installé : `sudo bash /opt/jarvis/install.sh --blender-only`, puis `sudo jarvis restart`. La dernière version officielle est téléchargée dans `/opt/blender`, pour x86_64 uniquement. Sous Windows, un Blender installé normalement est détecté, ou bien on indique son chemin dans le panel.
+- **Qualité** : un modèle de 12 milliards de paramètres construit des formes simples mais se trompe parfois sur les détails, par exemple un nez placé à l'intérieur de la tête. Corrigez-le en lui parlant, ou choisissez un modèle plus grand pour l'unité 3D. Le logiciel PC peut toujours piloter le Blender de votre PC : dites « dans mon Blender ».
 
 ---
 

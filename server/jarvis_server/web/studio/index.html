@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jarvis · Studio</title>
+  <link rel="stylesheet" href="/assets/studio/studio.css?v={{v}}">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand"><span class="dot" id="live-dot" title="Connexion en direct"></span>J.A.R.V.I.S <b>Studio</b></div>
+    <nav class="units">
+      <button data-unit="code" class="on">Code</button>
+      <button data-unit="3d">3D</button>
+    </nav>
+    <div class="spacer"></div>
+    <span class="muted small" id="bar-model"></span>
+  </header>
+
+  <!-- ===================== UNITÉ DE CODE ===================== -->
+  <main id="unit-code" class="unit">
+    <aside class="side">
+      <div class="side-head">
+        <select id="proj-select" title="Projet"></select>
+        <button class="ib" id="proj-new" title="Nouveau projet">＋</button>
+        <button class="ib" id="proj-menu" title="Réglages du projet">⋯</button>
+      </div>
+      <div class="proj-desc muted small" id="proj-desc"></div>
+      <div class="tree-tools">
+        <button class="ib" id="f-new" title="Nouveau fichier">＋ fichier</button>
+        <button class="ib" id="d-new" title="Nouveau dossier">＋ dossier</button>
+        <span class="spacer"></span>
+        <button class="ib" id="f-zip" title="Télécharger le projet (zip)">⤓</button>
+      </div>
+      <div class="tree" id="tree"></div>
+    </aside>
+
+    <section class="center">
+      <div class="ed-head">
+        <span class="path" id="ed-path">Aucun fichier ouvert</span>
+        <span class="badge ai hidden" id="ed-ai">Jarvis écrit…</span>
+        <span class="spacer"></span>
+        <label class="small muted chk"><input type="checkbox" id="follow" checked> suivre l'IA</label>
+        <span class="small muted" id="ed-state"></span>
+        <button class="ib" id="ed-rename" title="Renommer / déplacer">✎</button>
+        <button class="ib" id="ed-delete" title="Supprimer (corbeille du projet)">🗑</button>
+      </div>
+      <div class="editor" id="editor">
+        <div class="gutter" id="gutter"></div>
+        <div class="code-wrap">
+          <pre class="hl" id="hl" aria-hidden="true"><code id="hl-code"></code></pre>
+          <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" disabled
+                    placeholder="Choisissez un fichier, ou demandez à l'IA de code d'écrire quelque chose."></textarea>
+        </div>
+      </div>
+      <div class="term" id="term">
+        <div class="term-head">
+          <button class="exec-btn" id="exec-toggle"></button>
+          <input id="term-cmd" placeholder="Commande, ex. python main.py" spellcheck="false">
+          <button class="btn" id="term-run">▶ Lancer</button>
+          <button class="btn danger hidden" id="term-stop">■ Arrêter</button>
+          <button class="ib" id="term-clear" title="Effacer">⌫</button>
+        </div>
+        <pre class="term-out" id="term-out"></pre>
+      </div>
+    </section>
+
+    <aside class="chat" id="code-chat"></aside>
+  </main>
+
+  <!-- ===================== UNITÉ 3D ===================== -->
+  <main id="unit-3d" class="unit hidden">
+    <aside class="side">
+      <div class="panel-title">Blender du serveur</div>
+      <div class="small" id="s3d-status">…</div>
+      <div class="row gap"><button class="btn" id="s3d-new">Nouvelle scène</button><button class="btn" id="s3d-refresh">Aperçu</button></div>
+      <div class="row gap"><input id="s3d-save-name" placeholder="nom du projet"><button class="btn" id="s3d-save">Enregistrer</button></div>
+      <div class="panel-title">Projets</div>
+      <div class="list" id="s3d-projects"></div>
+      <div class="panel-title">Rendus et exports</div>
+      <div class="list" id="s3d-exports"></div>
+      <button class="btn danger small-btn" id="s3d-stop">Arrêter Blender (libère la mémoire)</button>
+    </aside>
+
+    <section class="center">
+      <div class="view-head">
+        <div class="seg"><button data-view="image" class="on">Aperçu</button><button data-view="orbit">3D orientable</button></div>
+        <span class="badge ai hidden" id="s3d-ai">L'IA 3D construit…</span>
+        <span class="spacer"></span>
+        <span class="small muted" id="s3d-frame"></span>
+      </div>
+      <div class="viewport" id="viewport">
+        <img id="s3d-img" alt="">
+        <div id="s3d-orbit" class="hidden"></div>
+        <div class="vp-empty" id="s3d-empty">La scène apparaîtra ici dès que l'IA 3D commencera à construire.</div>
+        <div class="vp-activity" id="s3d-activity"></div>
+      </div>
+      <details class="outline"><summary>Contenu de la scène</summary><pre id="s3d-scene" class="small"></pre></details>
+    </section>
+
+    <aside class="chat" id="s3d-chat"></aside>
+  </main>
+
+  <div class="toast hidden" id="toast"></div>
+  <script type="module" src="/assets/studio/studio.js?v={{v}}"></script>
+</body>
+</html>

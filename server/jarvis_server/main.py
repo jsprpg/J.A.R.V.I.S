@@ -28,6 +28,8 @@ from . import hardware
 from . import updater
 from . import websearch
 from . import mobile
+from . import timers
+from .routes_units import router as units_router
 from .reports import generate_report, scheduler
 
 WEB_DIR = BASE_DIR / "web"
@@ -41,6 +43,7 @@ async def lifespan(app: FastAPI):
     task = asyncio.create_task(scheduler())
     digest_task = asyncio.create_task(maildigest.loop())
     files_task = asyncio.create_task(fileslib.worker())
+    timers_task = asyncio.create_task(timers.loop())
     try:
         updater.on_boot()                 # une mise à jour attendait ce redémarrage
     except Exception as e:                # jamais bloquant
@@ -49,6 +52,9 @@ async def lifespan(app: FastAPI):
     task.cancel()
     digest_task.cancel()
     files_task.cancel()
+    timers_task.cancel()
+    from .studio3d import studio as _studio3d
+    _studio3d.stop()                      # Blender du serveur arrêté avec Jarvis
     await manager.stop_all()
 
 
@@ -59,6 +65,7 @@ Auth = Depends(auth.require_auth)
 app.add_middleware(CORSMiddleware, allow_origin_regex=r"^(https?|capacitor)://localhost(:\d{2,5})?$",
                    allow_credentials=False, allow_methods=["GET", "POST", "PUT", "DELETE"],
                    allow_headers=["Authorization", "Content-Type"])
+app.include_router(units_router)          # canal en direct, minuteurs, unités de code et 3D, Studio
 
 
 @app.middleware("http")
@@ -316,7 +323,7 @@ async def del_memory(mid: str, who: str = Auth):
 # ----- configuration --------------------------------------------------------------------------
 EDITABLE = {"assistant_name", "language", "ollama_url", "model", "system_prompt", "keep_alive",
             "tools_enabled", "history_turns", "options", "stt", "tts", "reports", "think", "public_url",
-            "mail_digest", "files", "updates", "web"}
+            "mail_digest", "files", "updates", "web", "timers", "code", "studio3d"}
 
 
 @app.get("/api/config")

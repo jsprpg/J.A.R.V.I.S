@@ -187,3 +187,13 @@ body.drop-viewer { box-shadow: none; }
 .update-bar { display: flex; align-items: center; gap: 8px; margin: 0 14px 6px; padding: 7px 8px 7px 12px; border-radius: 10px; background: rgba(34, 211, 238, 0.1); border: 1px solid rgba(34, 211, 238, 0.4); font-size: 12.5px; }
 .update-bar span { flex: 1; min-width: 0; }
 .update-bar .btn.small { padding: 5px 10px; font-size: 12px; }
+
+/* Minuteurs : bandeau de sonnerie */
+.ring-box { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 80; display: flex; align-items: center; gap: 10px;
+  background: #132033; border: 1px solid rgba(34, 211, 238, .6); border-radius: 12px; padding: 10px 12px; width: min(420px, 94vw);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .55), 0 0 20px rgba(34, 211, 238, .25); }
+.ring-box .ring-ico { font-size: 22px; animation: ring-shake .6s infinite; }
+.ring-box .ring-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.ring-box .ring-text span { color: #8fa3c0; font-size: 12.5px; }
+@keyframes ring-shake { 25% { transform: rotate(-12deg); } 75% { transform: rotate(12deg); } }
+.ring-box .btn, .ring-box .btn.primary { width: auto; margin: 0; padding: 5px 10px; font-size: 12px; }
