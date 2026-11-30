@@ -1909,6 +1909,7 @@ VIEWS.settings = async (root) => {
       <div class="row small muted" style="margin-top:10px">${Object.values(voices.engines).map((e) => `<span class="badge ${e.installed ? (e.local ? 'good' : 'warn') : ''}">${esc(e.label)}${e.installed ? '' : ' — non installé'}</span>`).join('')}</div>
     </div>
     ${webCard(cfg.web || {})}
+    ${browserCard(cfg.browser || {})}
     ${unitsCard(cfg)}
     <div class="card"><div class="card-head"><h2>Mot de passe du panel</h2></div>
       <form class="grid g3 form" id="pw-form"><input type="password" id="pw-cur" placeholder="Mot de passe actuel" autocomplete="current-password"><input type="password" id="pw-new" placeholder="Nouveau mot de passe" autocomplete="new-password"><button class="btn primary">Changer</button></form></div>`;
@@ -1946,6 +1947,7 @@ VIEWS.settings = async (root) => {
   });
   $('#pw-form').onsubmit = (e) => { e.preventDefault(); guard(null, async () => { await api('/api/auth/password', { method: 'PUT', json: { current: $('#pw-cur').value, new: $('#pw-new').value } }); toast('Mot de passe modifié', 'success'); e.target.reset(); }); };
   bindWebCard(root);
+  bindBrowserCard(root);
   bindUnitsCard(root, cfg);
 };
 
@@ -1982,6 +1984,32 @@ function bindUnitsCard(root, cfg) {
       studio3d: { model: $('#u-3d-model').value, blender_path: $('#u-3d-blender').value.trim(), preview_engine: $('#u-3d-engine').value,
         enabled: $('#u-3d-on').checked, auto_install: $('#u-3d-auto').checked, allow_python: $('#u-3d-python').checked, think: $('#u-3d-think').checked },
     } });
+    toast('Enregistré', 'success');
+  });
+}
+
+// Navigateur piloté par l'IA : Chromium sans écran sur le serveur (si Playwright est installé)
+function browserCard(b) {
+  return `<div class="card" id="browser-card"><div class="card-head"><h2>Navigateur piloté par l’IA</h2><button class="btn primary" id="save-browser">Enregistrer</button></div>
+    <p class="help">Jarvis ouvre des sites dans un navigateur sans écran sur le serveur : il les lit, clique, remplit des champs et regarde des captures. Il ne saisit jamais de mot de passe, d’identifiant, de numéro de carte ni de code de vérification ; envoyer un formulaire, acheter, réserver, publier, se connecter ou accepter des conditions demande toujours votre accord (page Agent pour les tâches de fond). Les adresses du réseau local lui sont interdites.</p>
+    <div class="grid g3 form">
+      <label class="check"><input type="checkbox" id="browser-on" ${b.enabled !== false ? 'checked' : ''}> Autoriser le navigateur</label>
+      <label class="check"><input type="checkbox" id="browser-auto" ${b.auto_install !== false ? 'checked' : ''}> Installer Chromium tout seul s’il manque</label>
+      <label class="field">Sessions ouvertes au maximum<input id="browser-max" type="number" min="1" max="8" value="${+b.max_sessions || 3}"><span class="help">Une par conversation ou tâche ; fermée après ${+b.idle_minutes || 10} min sans action.</span></label>
+    </div>
+    <p class="small muted" id="browser-state" style="margin-top:10px"></p></div>`;
+}
+function bindBrowserCard(root) {
+  if (!$('#browser-card', root)) return;
+  api('/api/browser/status').then((s) => {
+    const inst = s.install || {};
+    $('#browser-state', root).textContent = !s.installed ? s.hint
+      : inst.state === 'installing' ? 'Installation de Chromium en cours…'
+      : inst.state === 'error' ? 'Installation de Chromium impossible : ' + inst.error
+      : s.running ? `Navigateur en marche (${s.sessions} session(s) ouverte(s)).` : 'Prêt (démarre à la première demande).';
+  }).catch(() => {});
+  $('#save-browser', root).onclick = (e) => guard(e.currentTarget, async () => {
+    await api('/api/config', { method: 'PUT', json: { browser: { enabled: $('#browser-on').checked, auto_install: $('#browser-auto').checked, max_sessions: Math.min(8, Math.max(1, +$('#browser-max').value || 3)) } } });
     toast('Enregistré', 'success');
   });
 }

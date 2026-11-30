@@ -112,6 +112,13 @@ DEFAULTS: dict[str, Any] = {
         "read_pages": 3,              # pages trouvées lues directement (0 = extraits seulement)
         "page_chars": 3000,
     },
+    "browser": {                      # navigateur piloté par l'IA (Chromium sans écran, si Playwright est installé)
+        "enabled": True,
+        "auto_install": True,         # Chromium absent : téléchargé tout seul (python -m playwright install chromium)
+        "max_sessions": 3,            # une session par conversation ou tâche ; la plus ancienne est fermée au-delà
+        "idle_minutes": 10,           # session fermée après ce temps sans action
+        "page_chars": 3500,           # texte de page montré au modèle par partie
+    },
     "files": {
         "vision_model": "",           # vide = modèle de conversation s'il voit les images, sinon le plus léger
         "embed_model": "nomic-embed-text",

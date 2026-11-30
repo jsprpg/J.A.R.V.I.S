@@ -565,6 +565,16 @@ Jarvis cherche sur internet quand la réponse demande une information récente o
 - **Logiciel PC** : « montre-moi les résultats pour… » ouvre la page de résultats dans un onglet ou une fenêtre, pour naviguer vous-même.
 - **Confidentialité** : seule la recherche est envoyée au moteur, jamais vos e-mails ni vos fichiers. Le texte des pages est traité comme des données : Jarvis n'obéit pas aux instructions qu'il contient.
 
+### Navigateur piloté par l'IA
+
+Jarvis a son propre navigateur sur le serveur (Chromium sans écran) : « va sur le site de la SNCF et regarde les trains Paris-Lyon de demain matin », « ouvre example.com et dis-moi ce qu'il y a », « remplis le formulaire de contact ». Il ouvre la page, la lit (texte et liens, boutons et champs numérotés), clique, remplit des champs, choisit dans des listes, fait défiler, revient en arrière et regarde des captures d'écran. Chaque conversation ou tâche de fond a sa propre session, fermée après 10 minutes sans action (3 sessions au plus).
+
+- **Installation** : optionnelle, proposée par les installeurs (`JARVIS_BROWSER=off` pour s'en passer). À la main : `pip install -r server/requirements-browser.txt`, puis Jarvis télécharge Chromium tout seul (environ 150 Mo) ; sous Linux, `python -m playwright install-deps chromium` en administrateur pour ses bibliothèques. Activé par défaut dès que Playwright est installé ; case à cocher dans *Paramètres > Navigateur piloté par l'IA*.
+- **Jamais de mot de passe ni de paiement** : Jarvis refuse d'écrire un mot de passe, un identifiant, un numéro de carte, un IBAN ou un code de vérification. Vous les saisissez vous-même.
+- **Votre accord avant d'agir** : envoyer un formulaire, acheter, réserver, publier, se connecter, s'inscrire ou accepter des conditions passe par une action à part (`browser_submit`). Dans une conversation, Jarvis décrit l'action et attend votre « oui » dans un nouveau message (sans lui, l'outil refuse). Dans une tâche de fond, l'action attend votre validation dans la page *Agent*.
+- **Pas d'accès au réseau local** : tout le trafic du navigateur passe par un relais qui refuse les adresses privées ou locales (box, NAS, panel de Jarvis…), même après une redirection ou pour une image ou un script de la page.
+- **Les pages sont des données** : Jarvis n'obéit jamais aux instructions écrites dans une page. Le navigateur n'est proposé que depuis vos interfaces (panel, logiciel PC, téléphone, API, tâches), jamais depuis une messagerie où d'autres personnes écrivent.
+
 ### Discord sur votre compte
 
 Jarvis s'installe sur **votre profil Discord**. Il s'agit d'une application installée sur votre compte (« user-installed app »), la méthode officielle de Discord.

@@ -1,0 +1,4 @@
+# Navigateur piloté par l'IA (optionnel) : Chromium sans écran sur le serveur
+# Après l'installation : python -m playwright install chromium (Jarvis le fait tout seul au premier usage)
+# Linux : bibliothèques système de Chromium, en administrateur : python -m playwright install-deps chromium
+playwright>=1.45

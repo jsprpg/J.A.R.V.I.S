@@ -862,11 +862,18 @@ def _check_public(url: str) -> None:
     except socket.gaierror:
         raise FileError(f"Adresse introuvable : {u.hostname}")
     for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast \
-                or ip.is_unspecified:
+        if private_ip(info[4][0]):
             raise FileError("Ce lien pointe vers le réseau local : lecture refusée par sécurité "
                             "(réglage « autoriser les adresses locales » dans la page Fichiers).")
+
+
+def private_ip(address: str) -> bool:
+    """Adresse du réseau local, de la machine elle-même ou réservée (aussi utilisée par le navigateur)."""
+    ip = ipaddress.ip_address(address.split("%")[0])
+    if ip.version == 6 and ip.ipv4_mapped:              # ::ffff:127.0.0.1 → 127.0.0.1
+        ip = ip.ipv4_mapped
+    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast \
+        or ip.is_unspecified or (ip.version == 4 and ip in ipaddress.ip_network("100.64.0.0/10"))
 
 
 def _is_video_site(url: str) -> bool:

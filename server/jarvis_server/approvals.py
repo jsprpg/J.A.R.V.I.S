@@ -16,7 +16,7 @@ from .config import DATA_DIR
 from .db import db
 
 PATH = DATA_DIR / "approvals.json"
-SENSITIVE = re.compile(r"_(send|send_dm|send_message|add_event|call_service|mark_read|trigger)$")
+SENSITIVE = re.compile(r"_(send|send_dm|send_message|add_event|call_service|mark_read|trigger|submit)$")
 
 
 def needs_approval(name: str) -> bool:
@@ -50,6 +50,9 @@ def describe(name: str, args: dict) -> str:
 
 
 def add(goal: str, name: str, args: dict) -> dict[str, Any]:
+    if name == "browser_submit":        # navigateur : l'action réelle (site, bouton) relevée sur la page, pas
+        from . import browser           # ce qu'affirme le modèle ; un jeton permet de la rejouer à l'identique
+        args = browser.approval_args(goal, args)
     item = {"id": secrets.token_hex(4), "goal": goal, "tool": name, "args": args, "label": describe(name, args),
             "status": "pending", "asked": datetime.now().isoformat(timespec="seconds"), "result": ""}
     allx = _load()

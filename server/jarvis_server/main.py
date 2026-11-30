@@ -49,6 +49,8 @@ async def lifespan(app: FastAPI):
     goals_task = asyncio.create_task(resume_on_boot())   # objectifs en cours repris
     from .studio3d import auto_install_on_boot
     blender_task = asyncio.create_task(auto_install_on_boot())   # Blender installé tout seul s'il manque
+    from . import browser
+    chromium_task = asyncio.create_task(browser.auto_install_on_boot())   # navigateur : Chromium installé s'il manque
     warm_task = asyncio.create_task(assistant.warm_on_boot())     # modèle chargé et consignes prêtes d'avance
     try:
         updater.on_boot()                 # une mise à jour attendait ce redémarrage
@@ -62,6 +64,8 @@ async def lifespan(app: FastAPI):
     warm_task.cancel()
     from .studio3d import studio as _studio3d
     _studio3d.stop()                      # Blender du serveur arrêté avec Jarvis
+    chromium_task.cancel()
+    await browser.shutdown()              # navigateur du serveur fermé avec Jarvis
     await manager.stop_all()
 
 
@@ -397,7 +401,7 @@ async def del_memory(mid: str, who: str = Auth):
 EDITABLE = {"assistant_name", "language", "ollama_url", "model", "system_prompt", "keep_alive",
             "tools_enabled", "history_turns", "options", "stt", "tts", "reports", "think", "public_url",
             "mail_digest", "files", "updates", "web", "timers", "code", "studio3d", "fast_intents", "warmup",
-            "fixed_ctx", "light_tools"}
+            "fixed_ctx", "light_tools", "browser"}
 
 
 @app.get("/api/config")
@@ -950,6 +954,13 @@ async def web_test(body: WebTestIn, who: str = Auth):
     res = await websearch.run(body.q[:300], 8, read=False, override=body.web)
     return {"results": res["results"], "engines": res["engines"], "issues": res["issues"],
             "ms": int((time.perf_counter() - t0) * 1000)}
+
+
+# ----- navigateur piloté par l'IA ------------------------------------------------------------------------
+@app.get("/api/browser/status")
+async def browser_status(who: str = Auth):
+    from . import browser
+    return browser.status()
 
 
 # ----- client PC & panel -------------------------------------------------------------------------------
