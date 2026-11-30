@@ -100,6 +100,8 @@ details.help input { margin: 6px 0 8px; }
 .set-row > div { flex: 1; min-width: 0; }
 .set-row small { display: block; color: var(--text-2); font-size: 12.5px; word-break: break-all; }
 .set-row input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+.native-only small { word-break: normal; }
+body:not(.native) .native-only { display: none; }
 .sheet-box .btn.danger { margin-top: 14px; }
 
 /* ---- onglet d'affichage ---- */

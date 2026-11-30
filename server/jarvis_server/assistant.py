@@ -244,7 +244,10 @@ PC_FILES_RE = (r"\b(mes fichiers|mon fichier|fichiers? (du|de mon|sur le|sur mon
                r"(cherche|trouve|retrouve|ouvre|supprime|efface|range)[- ](moi )?(le|la|les|un|une|mon|ma|mes|ce|"
                r"cette|ces) (fichiers?|documents?|pdf|photos?|images?|vid[ée]os?|tableurs?|pr[ée]sentations?))\b")
 # --- fin logiciel PC ---
-LOCAL_3D_RE =r"\b(mon blender|sur mon pc|en local|sur ce pc|dans blender sur|chez moi)\b"
+# Notifications reçues sur le téléphone (outil device_notifications de l'appli Android, lecture seule)
+NOTIF_RE = (r"\b(notifs?|notifications?|qui m'a (écrit|envoy[ée]|appel[ée])|re[çc]u (un|des|de) (messages?|"
+            r"mails?|e-mails?|sms|textos?)|nouveaux messages|mes messages|derniers? messages?)\b")
+LOCAL_3D_RE = r"\b(mon blender|sur mon pc|en local|sur ce pc|dans blender sur|chez moi)\b"
 WEB_ROUTE = ("web_search",)
 URL_ROUTE = ("read_url",)
 # Afficher dans le logiciel PC (onglets) : prioritaire sur la lecture d'un lien, sauf si on demande aussi de le lire
@@ -335,6 +338,7 @@ LIGHT_GROUPS = [
     (APPS_RE, APPS_TOOLS),
     (SCREEN_RE, ("device_screenshot",)),
     (PC_FILES_RE, ("device_file_",)),
+    (NOTIF_RE, ("device_notifications",)),
     (CODE_RE, ("code_",)),
     (BLENDER_RE, ("studio3d_", "blender_")),
     (DISPLAY_RE, ("open_tab", "close_tabs")),

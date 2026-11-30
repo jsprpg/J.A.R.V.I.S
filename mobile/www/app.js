@@ -139,6 +139,7 @@ $('#pair-token-go').onclick = async () => {
 function logout(msg = '') {
   token = '';
   store.del('token'); store.del('conv');
+  phone()?.setLiveNotifications({ enabled: false, token: '' }).catch(() => {});
   closeOverlays();
   stopAll();
   showPair(msg);
@@ -424,6 +425,7 @@ function openViewer(title, html, ext = '') {
 }
 // ---------------------------------------------------------------- applis du téléphone (plugin natif JarvisApps)
 const nativeApps = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.JarvisApps;
+const phone = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.JarvisPhone;
 const DEVICE_TOOLS = [
   { type: 'function', function: { name: 'device_open_app', description: 'Ouvre une application installée sur le téléphone de l’utilisateur, par son nom (ex. « YouTube Music », « Spotify », « Paramètres », « WhatsApp »).',
     parameters: { type: 'object', properties: { nom: { type: 'string' } }, required: ['nom'] } } },
@@ -432,6 +434,9 @@ const DEVICE_TOOLS = [
   { type: 'function', function: { name: 'device_media', description: 'Pilote la lecture en cours sur le téléphone (YouTube Music, Spotify, vidéo…) : pause/lecture, suivant, précédent, stop, volume.',
     parameters: { type: 'object', properties: { action: { type: 'string', enum: ['lecture_pause', 'suivant', 'precedent', 'stop', 'volume_plus', 'volume_moins', 'muet'] },
       fois: { type: 'integer', description: 'Répéter (ex. volume_plus 5 fois)' } }, required: ['action'] } } },
+  { type: 'function', function: { name: 'device_notifications', description: 'Lit les dernières notifications reçues sur le téléphone (messages, SMS, WhatsApp, mails, applis), de la plus récente à la plus ancienne. Filtre facultatif par appli ou par nom de contact. Lecture seule : tu résumes ou lis, tu ne réponds jamais toi-même à un message.',
+    parameters: { type: 'object', properties: { appli: { type: 'string', description: 'Nom de l’appli (ex. WhatsApp, Messages, Gmail)' },
+      contact: { type: 'string', description: 'Nom de la personne ou du groupe' }, nombre: { type: 'integer', description: 'Nombre maximum (15 par défaut)' } }, required: [] } } },
 ];
 const MEDIA_TXT = { lecture_pause: 'Lecture / pause', suivant: 'Morceau suivant', precedent: 'Morceau précédent', stop: 'Lecture arrêtée', volume_plus: 'Volume monté', volume_moins: 'Volume baissé', muet: 'Son coupé / rétabli' };
 async function deviceTool(name, args) {
@@ -447,11 +452,26 @@ async function deviceTool(name, args) {
       const r = await P.mediaKey({ action: String(args.action || ''), times: Number(args.fois || 1) });
       return `${MEDIA_TXT[args.action] || 'Fait'} (volume ${r.volume}/${r.max}).`;
     }
+    if (name === 'device_notifications') return await readNotifications(args);
   } catch (e) { return 'Erreur : ' + (e.message || e); }
   return 'Outil inconnu : ' + name;
 }
+// Notifications reçues : lecture seule, et seulement si l'utilisateur a autorisé l'accès dans Android
+async function readNotifications(args) {
+  const Ph = phone();
+  if (!Ph) return 'Lecture des notifications indisponible : mettez à jour l’application Jarvis.';
+  const r = await Ph.recentNotifications({ app: String(args.appli || ''), contact: String(args.contact || ''), limit: Number(args.nombre || 15) });
+  if (!r.granted) {
+    toast('Pour que Jarvis lise vos notifications : menu ⋮ → « Lire mes notifications » → Autoriser.', '', 6000);
+    return 'L’accès aux notifications n’est pas autorisé sur ce téléphone : je ne peux pas les lire. Pour l’activer : menu ⋮ de l’appli Jarvis → « Lire mes notifications » → Autoriser.';
+  }
+  if (!r.items.length) return args.appli || args.contact ? 'Aucune notification récente ne correspond.' : 'Aucune notification reçue depuis que l’accès est activé.';
+  const when = (t) => new Date(t).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  return `${r.items.length} notification(s), de la plus récente à la plus ancienne (lecture seule : ne réponds pas à ces messages à la place de l’utilisateur) :\n`
+    + r.items.map((n) => `- ${when(n.time)} · ${n.app} · ${n.title || '(sans titre)'}${n.text ? ' : ' + n.text : ''}`).join('\n');
+}
 // Le serveur demande d'exécuter un outil sur le téléphone : on l'exécute et on renvoie le résultat, jusqu'à la réponse
-const TOOL_TXT = { device_open_app: 'ouverture de l’appli', device_list_apps: 'applis du téléphone', device_media: 'lecture en cours' };
+const TOOL_TXT = { device_open_app: 'ouverture de l’appli', device_list_apps: 'applis du téléphone', device_media: 'lecture en cours', device_notifications: 'lecture des notifications' };
 async function streamChat(payload, typing, onSentence) {
   const r = await api('/api/chat/stream', { json: payload, raw: true });
   const reader = r.body.getReader();
@@ -482,7 +502,7 @@ async function streamChat(payload, typing, onSentence) {
 async function runDeviceTools(r, typing) {
   for (let i = 0; i < 12 && r && r.pending; i++) {
     const call = r.pending.call || {};
-    if (typing) typing.innerHTML = `<i></i><i></i><i></i> ${esc({ device_open_app: 'ouverture de l’appli', device_list_apps: 'applis du téléphone', device_media: 'lecture en cours' }[call.name] || 'outil du téléphone')}`;
+    if (typing) typing.innerHTML = `<i></i><i></i><i></i> ${esc(TOOL_TXT[call.name] || 'outil du téléphone')}`;
     const result = await deviceTool(call.name, call.args || {});
     r = await api('/api/chat/continue', { json: { session: r.pending.session, call_id: call.id || '', result } });
   }
@@ -554,12 +574,43 @@ $('#menu-btn').onclick = () => {
   $('#set-loop').checked = loopMode;
   $('#set-autolisten').checked = store.get('autolisten', false);
   $('#set-version').textContent = `Application ${APP.version}` + (status ? ` · serveur ${status.version}` : '');
+  paintPhone();
   $('#sheet').classList.remove('hidden');
   history.pushState({ overlay: 'sheet' }, '');
 };
 $('#set-speak').onchange = (e) => { speak = e.target.checked; store.set('speak', speak); paintToggles(); };
 $('#set-loop').onchange = (e) => { loopMode = e.target.checked; store.set('loop', loopMode); };
 $('#set-autolisten').onchange = (e) => store.set('autolisten', e.target.checked);
+// ---- téléphone : veille appli fermée, accès aux notifications
+async function paintPhone() {
+  const Ph = phone();
+  if (!Ph) return;
+  try { $('#set-live').checked = (await Ph.liveStatus()).enabled; } catch {}
+  try {
+    const ok = (await Ph.notificationAccess()).granted;
+    $('#set-notif').textContent = ok ? 'Modifier' : 'Autoriser';
+    $('#set-notif-state').textContent = ok ? 'Autorisé : Jarvis lit les dernières notifications reçues quand vous le lui demandez. Il n’y répond jamais.'
+      : 'Jarvis peut lire les dernières notifications reçues (messages, mails…) quand vous le lui demandez. Il n’y répond jamais.';
+  } catch {}
+}
+async function syncLive(enabled) {
+  const Ph = phone();
+  if (!Ph) return false;
+  try {
+    const r = await Ph.setLiveNotifications({ enabled, server, token });
+    if (enabled && !r.enabled) toast('Notifications refusées : autorisez-les dans les paramètres Android de l’appli Jarvis.', 'error', 6000);
+    store.set('live', r.enabled);
+    return r.enabled;
+  } catch { return false; }
+}
+$('#set-live').onchange = async (e) => {
+  const want = e.target.checked;
+  const on = await syncLive(want);
+  e.target.checked = on;
+  if (on === want) toast(on ? 'Notifications activées, même appli fermée' : 'Notifications appli fermée désactivées', '', 2500);
+};
+$('#set-notif').onclick = () => phone()?.openNotificationAccess();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#sheet').classList.contains('hidden')) paintPhone(); });
 $('#set-logout').onclick = () => { if (confirm('Déconnecter ce téléphone du serveur Jarvis ?')) { history.back(); logout(); } };
 $('#set-update').onclick = () => checkUpdate(true);
 
@@ -646,6 +697,39 @@ async function watchTimers() {
   watching = false;
 }
 
+// ---------------------------------------------------------------- « Partager vers Jarvis » (autres applis)
+let shareHooked = false;
+function hookShare() {
+  const Ph = phone();
+  if (!Ph || shareHooked) return;
+  shareHooked = true;
+  // un partage reçu avant l'appairage attend ici (événement retenu par le plugin)
+  Ph.addListener('shared', (d) => onShared(d).catch((e) => toast('Partage impossible : ' + e.message, 'error')));
+}
+async function onShared(d) {
+  if (!$('#viewer').classList.contains('hidden') || !$('#sheet').classList.contains('hidden')) history.back();
+  if (d.text) {
+    const t = $('#input');
+    t.value = t.value.trim() ? t.value.trimEnd() + '\n' + d.text : d.text;
+    autoGrow(); updateButtons();
+  }
+  const files = [];
+  for (const f of d.files || []) {
+    const url = window.Capacitor.convertFileSrc ? window.Capacitor.convertFileSrc(f.path) : '/_capacitor_file_' + f.path;
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error();
+      const blob = await r.blob();
+      files.push(new File([blob], f.name, { type: f.type || blob.type }));
+    } catch { toast(`« ${f.name} » n’a pas pu être lu.`, 'error'); }
+    phone().forgetShared({ path: f.path }).catch(() => {});
+  }
+  if (files.length) addFiles(files);
+  if (d.refused?.length) toast(`Non joint (illisible ou trop gros) : ${d.refused.join(', ')}`, 'error', 5000);
+  else if (files.length) toast(files.length > 1 ? `${files.length} fichiers joints : ajoutez votre demande puis envoyez.` : `« ${files[0].name} » joint : ajoutez votre demande puis envoyez.`, '', 4000);
+  else if (d.text) toast('Texte reçu : complétez votre demande puis envoyez.', '', 3000);
+}
+
 // ---------------------------------------------------------------- démarrage
 async function startMain() {
   $('#pair').classList.add('hidden');
@@ -664,6 +748,8 @@ async function startMain() {
   await loadHistory();
   checkUpdate();
   watchTimers();
+  hookShare();
+  if (store.get('live', false)) syncLive(true);          // adresse et jeton à jour pour la veille appli fermée
   if (status && store.get('autolisten', false)) setTimeout(listen, 400);
 }
 
@@ -674,4 +760,5 @@ $('#new-conv').innerHTML = icon('plus');
 $('#menu-btn').innerHTML = icon('menu');
 $('#viewer-ext').innerHTML = icon('ext');
 paintToggles();
+if (phone()) document.body.classList.add('native');
 if (server && token) startMain(); else showPair();

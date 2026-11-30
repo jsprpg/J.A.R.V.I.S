@@ -31,7 +31,7 @@ import java.util.Locale;
 @CapacitorPlugin(name = "JarvisApps")
 public class JarvisAppsPlugin extends Plugin {
 
-    private static String norm(String s) {
+    static String norm(String s) {
         if (s == null) return "";
         String n = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
         return n.toLowerCase(Locale.ROOT).replace('-', ' ').replace('_', ' ').trim().replaceAll("\\s+", " ");
