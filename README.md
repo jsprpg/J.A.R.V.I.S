@@ -117,6 +117,7 @@ Avant d'écrire le premier mot, le modèle relit ses consignes et la liste de se
 | **Consignes stables** | L'heure et les consignes ponctuelles sont placées à la fin du message. Le début du prompt reste identique d'une question à l'autre et Ollama réutilise ce qu'il a déjà calculé |
 | **Conversation prolongée** | Chaque question prolonge exactement la précédente, outils compris : seule la nouvelle question est lue |
 | **Taille de contexte fixe** | Changer `num_ctx` d'un appel à l'autre forçait Ollama à recharger le modèle (20 s sur GPU, bien plus sur CPU). Chaque modèle garde maintenant une seule taille |
+| **Voix en continu** | Jarvis commence à parler dès sa première phrase écrite (et même dès la première virgule d'un long début), pendant que la suite s'écrit. Sur le PC, le téléphone et le panel |
 | **Mode léger** | Seuls les outils utiles à la demande sont envoyés : une question simple tient en 1 300 tokens au lieu de 3 100. Il s'active automatiquement pour les modèles hybrides (granite4-h, qwen3.5, qwen3-next) et Llama 3, qui ne peuvent pas réutiliser la liste complète |
 
 Mesure sur un processeur limité à 4 cœurs avec `qwen3.5:4b`, pour une conversation de 6 questions : **356 s avant, 95 s maintenant**. « Quelle heure est-il ? » est passé de 77 s à 0,01 s. Sur carte graphique, avec `gemma4:12b`, une question suivante lit ses consignes en 0,4 s au lieu de 3,5 s.

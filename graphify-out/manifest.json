@@ -6,9 +6,9 @@
     "semantic_hash": "143de8c78f810a3c4da17d48f5796f00"
   },
   "client/jarvis_client/__init__.py": {
-    "mtime": 1796038634.4392328,
-    "seen": 1796038653.5754516,
-    "ast_hash": "bed55236b4bc081f97197ff03fe90b56",
+    "mtime": 1796048119.8316364,
+    "seen": 1796048134.9188898,
+    "ast_hash": "7289b0e265f185a5d140e5c0795c9ca1",
     "semantic_hash": ""
   },
   "client/jarvis_client/__main__.py": {
@@ -42,10 +42,10 @@
     "semantic_hash": "97fb16a44be2742a68612875c0db4086"
   },
   "client/jarvis_client/server.py": {
-    "mtime": 1795964536.736805,
-    "seen": 1796023113.0852792,
-    "ast_hash": "a60aaf31ebe63a196917ad6f33570149",
-    "semantic_hash": "a60aaf31ebe63a196917ad6f33570149"
+    "mtime": 1796047804.0124211,
+    "seen": 1796048134.9188898,
+    "ast_hash": "05e84b5491cdae6e395949d40a3cde9e",
+    "semantic_hash": ""
   },
   "client/jarvis_client/settings.py": {
     "mtime": 1795961094.1848273,
@@ -90,9 +90,9 @@
     "semantic_hash": ""
   },
   "client/jarvis_client/voice.py": {
-    "mtime": 1796037497.7126136,
-    "seen": 1796038653.5754516,
-    "ast_hash": "41697d548010f6591be2af8abc0eea9b",
+    "mtime": 1796047804.0270307,
+    "seen": 1796048134.9188898,
+    "ast_hash": "d60816bfba7a02e7a9be2c294abdd555",
     "semantic_hash": ""
   },
   "client/publish.ps1": {
@@ -132,8 +132,8 @@
     "semantic_hash": "6cc948a9f7f9f65f39b32d25391ceeff"
   },
   "mobile/android/app/capacitor.build.gradle": {
-    "mtime": 1796038151.3854496,
-    "seen": 1796038653.5754516,
+    "mtime": 1796047948.8634171,
+    "seen": 1796048134.9188898,
     "ast_hash": "b863e425fbde80251bd3c68ac8ccba02",
     "semantic_hash": "b863e425fbde80251bd3c68ac8ccba02"
   },
@@ -162,8 +162,8 @@
     "semantic_hash": "edcd663b51acb2986e22ef151e00036f"
   },
   "mobile/android/capacitor.settings.gradle": {
-    "mtime": 1796038151.3854496,
-    "seen": 1796038653.5754516,
+    "mtime": 1796047948.8624144,
+    "seen": 1796048134.9188898,
     "ast_hash": "455ebb7f9fe84a6974da6bdae43097c2",
     "semantic_hash": "455ebb7f9fe84a6974da6bdae43097c2"
   },
@@ -193,15 +193,15 @@
     "ast_empty": true
   },
   "mobile/package.json": {
-    "mtime": 1796037601.475172,
-    "seen": 1796038653.5754516,
-    "ast_hash": "4c8d8cd12ef404fa83d5700c91e729b4",
+    "mtime": 1796047938.381504,
+    "seen": 1796048134.9188898,
+    "ast_hash": "1447b3336dbbc3148245d7552b8d15a6",
     "semantic_hash": ""
   },
   "mobile/www/app.js": {
-    "mtime": 1796037600.8299906,
-    "seen": 1796038653.5754516,
-    "ast_hash": "35bc53d52f5443bc1138f4f76cf86c30",
+    "mtime": 1796047741.2978988,
+    "seen": 1796048134.9188898,
+    "ast_hash": "923af54e706d787dca594071c375851b",
     "semantic_hash": ""
   },
   "mobile/www/style.css": {
@@ -211,9 +211,9 @@
     "semantic_hash": ""
   },
   "mobile/www/version.js": {
-    "mtime": 1796038146.8664048,
-    "seen": 1796038653.5754516,
-    "ast_hash": "437f4efa67f85d401a9ed711f4989e38",
+    "mtime": 1796047944.6877973,
+    "seen": 1796048134.9188898,
+    "ast_hash": "899496e9607614cfd2f71f71771d2745",
     "semantic_hash": ""
   },
   "server/jarvis_server/__init__.py": {
@@ -229,9 +229,9 @@
     "semantic_hash": "74c6ec9a16d54bf83d9af30a6fd2f147"
   },
   "server/jarvis_server/assistant.py": {
-    "mtime": 1796044195.787638,
-    "seen": 1796045362.3368738,
-    "ast_hash": "99cfdcf267187d7da31a66dc950befd8",
+    "mtime": 1796047588.911616,
+    "seen": 1796048134.9188898,
+    "ast_hash": "f9349eecc41524085cf23e9c342131aa",
     "semantic_hash": ""
   },
   "server/jarvis_server/auth.py": {
@@ -397,9 +397,9 @@
     "semantic_hash": "6a7f0bf44460aa9ef21e7fe3902431fe"
   },
   "server/jarvis_server/main.py": {
-    "mtime": 1796044242.7651653,
-    "seen": 1796045362.3368738,
-    "ast_hash": "e17861778970d972cd7cc8df0d4581b9",
+    "mtime": 1796047588.911616,
+    "seen": 1796048134.9188898,
+    "ast_hash": "41a18e352fe489192932c858aef27e48",
     "semantic_hash": ""
   },
   "server/jarvis_server/mobile.py": {
@@ -409,9 +409,9 @@
     "semantic_hash": "23f489742c91b85e0b91bf004d090b2e"
   },
   "server/jarvis_server/mobile/Jarvis.apk.json": {
-    "mtime": 1796038189.0589757,
-    "seen": 1796038653.5754516,
-    "ast_hash": "62e9f659b0358441ac68548b033e088b",
+    "mtime": 1796047981.1974542,
+    "seen": 1796048134.9188898,
+    "ast_hash": "83528885dabcf841384edc2afdfd4854",
     "semantic_hash": ""
   },
   "server/jarvis_server/oauth.py": {
@@ -439,9 +439,9 @@
     "semantic_hash": "27d05a3aa358a3a966f5925792a6f9e4"
   },
   "server/jarvis_server/web/app.js": {
-    "mtime": 1796045264.6933658,
-    "seen": 1796045362.3368738,
-    "ast_hash": "40dab4f022e22cd5ba11b3a179b7c5b1",
+    "mtime": 1796047978.1924171,
+    "seen": 1796048134.9188898,
+    "ast_hash": "ef368dcdd1e62d6acd371b19625c34c4",
     "semantic_hash": ""
   },
   "server/jarvis_server/web/orb.js": {
@@ -553,9 +553,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796045346.711786,
-    "seen": 1796045362.3368738,
-    "ast_hash": "9871565dcd36caca3f3351fbfbac3d29",
+    "mtime": 1796048119.88599,
+    "seen": 1796048134.9188898,
+    "ast_hash": "928b55e96d8551cd6ac584310cc1b38a",
     "semantic_hash": ""
   },
   "client/jarvis_client/ui/index.html": {
@@ -856,6 +856,60 @@
     "mtime": 1796042319.861327,
     "seen": 1796045362.3368738,
     "ast_hash": "13b8d8d080bb777944663f7ef674366b",
+    "semantic_hash": ""
+  },
+  ".github/workflows/tests.yml": {
+    "mtime": 1796047472.8243635,
+    "seen": 1796048134.9188898,
+    "ast_hash": "eabe8f547bb23a9e4be5d88290da1bc9",
+    "semantic_hash": ""
+  },
+  "server/jarvis_server/chatstream.py": {
+    "mtime": 1796047929.9588692,
+    "seen": 1796048134.9188898,
+    "ast_hash": "00fb1f835793fa5ac85fbac4d3d2349b",
+    "semantic_hash": ""
+  },
+  "server/tests/conftest.py": {
+    "mtime": 1796047484.6266453,
+    "seen": 1796048134.9188898,
+    "ast_hash": "7f20301977eb959a1d5a471f08bb2537",
+    "semantic_hash": ""
+  },
+  "server/tests/test_api.py": {
+    "mtime": 1796047459.9439058,
+    "seen": 1796048134.9188898,
+    "ast_hash": "5ba34a42e4806bc47857448dffde6740",
+    "semantic_hash": ""
+  },
+  "server/tests/test_fastpath.py": {
+    "mtime": 1796047459.726775,
+    "seen": 1796048134.9188898,
+    "ast_hash": "928a26ae1e727f31bcfb86ebe2f5b924",
+    "semantic_hash": ""
+  },
+  "server/tests/test_flux.py": {
+    "mtime": 1796047930.045974,
+    "seen": 1796048134.9188898,
+    "ast_hash": "6c9fe926fbad04d5ed2cdd64769ce310",
+    "semantic_hash": ""
+  },
+  "server/tests/test_outils.py": {
+    "mtime": 1796047459.8703282,
+    "seen": 1796048134.9188898,
+    "ast_hash": "52a52b5738f9d14b0b47a041af337f02",
+    "semantic_hash": ""
+  },
+  "server/tests/test_vitesse.py": {
+    "mtime": 1796047472.750245,
+    "seen": 1796048134.9188898,
+    "ast_hash": "b0dc00b553a024a19a8af8493e755ebe",
+    "semantic_hash": ""
+  },
+  "server/requirements-dev.txt": {
+    "mtime": 1796047474.1452231,
+    "seen": 1796048134.9188898,
+    "ast_hash": "199047a0ad9e43699969ac9300f549bd",
     "semantic_hash": ""
   }
 }

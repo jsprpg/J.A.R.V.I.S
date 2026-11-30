@@ -24,6 +24,7 @@ from .integrations import TYPES, manager
 from . import maildigest
 from . import files as fileslib
 from . import clientlink
+from . import chatstream
 from . import hardware
 from . import updater
 from . import websearch
@@ -245,6 +246,72 @@ async def chat(body: ChatIn, who: str = Auth):
     except llm.OllamaError as e:
         db.log("ollama", str(e), "error")
         raise HTTPException(502, f"Erreur Ollama : {e}")
+
+
+class ResultIn(BaseModel):
+    session: str
+    call_id: str
+    result: str
+    images: list[str] = []
+
+
+@app.post("/api/chat/stream")
+async def chat_stream(body: ChatIn, who: str = Auth):
+    """Comme /api/chat, mais en continu : les phrases arrivent dès qu'elles sont écrites (voix sans attente)."""
+    message = body.message.strip()
+    if not message and body.files:
+        message = "Lis ce fichier et dis-moi ce qu'il contient." if len(body.files) == 1 else \
+            "Lis ces fichiers et dis-moi ce qu'ils contiennent."
+    if not message:
+        raise HTTPException(400, "Message vide")
+    source = body.source or ("panel" if who == "panel" else "client")
+    source = source if source in ("panel", "client", "mobile", "api") else "api"
+    queue: asyncio.Queue = asyncio.Queue()
+    splitter = chatstream.SentenceSplitter(lambda t: queue.put_nowait({"type": "sentence", "text": t}))
+    sid, call = (None, None)
+    if body.client_tools and source in ("client", "mobile"):
+        sid, call = chatstream.open_session(queue.put_nowait)
+
+    async def run() -> None:
+        try:
+            res = await assistant.ask(message, source=source, conversation_id=body.conversation_id,
+                                      files=body.files[:10], client_tools=body.client_tools if call else None,
+                                      client_call=call, on_text=splitter.feed)
+            splitter.flush()
+            queue.put_nowait({"type": "done", "result": res})
+        except llm.OllamaError as e:
+            db.log("ollama", str(e), "error")
+            queue.put_nowait({"type": "error", "detail": f"Erreur Ollama : {e}"})
+        except Exception as e:                        # jamais de flux coupé sans explication
+            db.log("assistant", f"Réponse en continu interrompue : {e}", "error")
+            queue.put_nowait({"type": "error", "detail": str(e)})
+
+    task = asyncio.create_task(run())
+
+    async def lines():
+        try:
+            while True:
+                ev = await queue.get()
+                yield json.dumps(ev, ensure_ascii=False) + "\n"
+                if ev["type"] in ("done", "error"):
+                    break
+        finally:
+            if sid:
+                chatstream.close_session(sid)
+            if not task.done():
+                task.cancel()                         # l'appareil a raccroché : on arrête de travailler pour rien
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/chat/result")
+async def chat_result(body: ResultIn, who: str = Auth):
+    """Résultat d'un outil de l'appareil pendant une réponse en continu."""
+    images = [i for i in body.images[:2] if isinstance(i, str) and 100 < len(i) < 4_000_000]
+    if not chatstream.deliver(body.session, body.call_id, body.result, images):
+        raise HTTPException(410, "Appel inconnu ou déjà traité : renvoyez votre demande.")
+    return {"ok": True}
 
 
 @app.post("/api/chat/continue")

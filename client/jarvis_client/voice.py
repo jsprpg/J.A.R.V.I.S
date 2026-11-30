@@ -94,6 +94,63 @@ def level_of(chunk: np.ndarray) -> float:
     return min(1.0, (rms / 0.12) ** 0.7)
 
 
+
+class _Speaker:
+    """Voix en continu : la phrase suivante est synthétisée pendant que la précédente est dite."""
+
+    def __init__(self, engine) -> None:
+        self.engine = engine
+        self.texts: queue.Queue = queue.Queue()
+        self.audio: queue.Queue = queue.Queue(maxsize=3)
+        self.count = 0
+        self.stopped = threading.Event()
+        self.threads: list[threading.Thread] = []
+
+    def say(self, text: str) -> None:
+        if not any(ch.isalnum() for ch in text) or self.stopped.is_set():
+            return
+        if not self.threads:
+            for target, name in ((self._synth, "jarvis-tts"), (self._play, "jarvis-voix")):
+                t = threading.Thread(target=target, daemon=True, name=name)
+                t.start()
+                self.threads.append(t)
+        self.count += 1
+        self.texts.put(text)
+
+    def _synth(self) -> None:
+        while True:
+            text = self.texts.get()
+            if text is None or self.stopped.is_set():
+                self.audio.put(None)
+                return
+            try:
+                self.audio.put(self.engine._synth(text))
+            except Exception as e:                       # une phrase ratée ne coupe pas la suite
+                log.warning("Synthèse vocale impossible : %s", e)
+
+    def _play(self) -> None:
+        while True:
+            item = self.audio.get()
+            if item is None:
+                return
+            if self.stopped.is_set():
+                continue
+            if not self.engine._play(*item, last=False):
+                self.stopped.set()                       # interrompu par l'utilisateur : on se tait
+
+    def finish(self) -> None:
+        """Attend la fin des phrases (appelé quand la réponse est complète)."""
+        self.texts.put(None)
+        for t in self.threads:
+            t.join()
+        self.engine._drain()
+
+    def stop(self) -> None:
+        self.stopped.set()
+        if self.threads:
+            self.finish()
+
+
 class UI:
     """Pont vers l'interface (fonctions JS de la fenêtre pywebview)."""
 
@@ -372,11 +429,15 @@ class VoiceEngine(threading.Thread):
                       else "réflexion")
         if time.time() - self.conv_last > CONVERSATION_TTL:
             self.conv_id = None
+        speaker = _Speaker(self)
         try:
-            r = self.server.chat(text, self.conv_id, [a["id"] for a in files],
-                                 self.blender.schemas() + devicectl.TOOLS)
-            r = self._client_tools(r)
+            tools = self.blender.schemas() + devicectl.TOOLS
+            try:
+                r = self._stream(text, [a["id"] for a in files], tools, speaker)
+            except NotImplementedError:                  # serveur plus ancien : réponse d'un bloc
+                r = self._client_tools(self.server.chat(text, self.conv_id, [a["id"] for a in files], tools))
         except ServerError as e:
+            speaker.stop()
             self.ui.state("error", "erreur")
             self.ui.error(str(e))
             time.sleep(1.2)
@@ -391,8 +452,47 @@ class VoiceEngine(threading.Thread):
         self.ui.message("assistant", r["reply"], meta, links)
         if actions:
             self.ui.actions(actions)
-        self.speak(r["reply"])
+        if speaker.count:
+            speaker.finish()                             # les phrases déjà reçues finissent d'être dites
+        else:
+            self.speak(r["reply"])
         return True
+
+    def _run_tool(self, name: str, args: dict) -> tuple[str, list[str]]:
+        """Outil exécuté sur ce PC à la demande du serveur (applis, lecture en cours, Blender)."""
+        self.ui.state("thinking", BLENDER_LABELS.get(name) or devicectl.LABELS.get(name, "outil du PC"))
+        images: list[str] = []
+        if name in devicectl.NAMES:
+            return devicectl.call(name, args), images
+        if name.startswith("blender_"):
+            try:
+                result, files = self.blender.call(name, args)
+            except Exception as e:                       # jamais bloquer la conversation
+                log.exception("Outil %s", name)
+                result, files = f"Erreur : {e}", []
+            if files:                                    # rendus et exports : affichés dans un onglet
+                self.ui.actions([{"type": "open", "path": f} for f in files])
+            if name == "blender_render":                 # Jarvis regarde son rendu pour le vérifier
+                images = [b for b in (_thumb_b64(f) for f in files[:1]) if b]
+            return result, images
+        return f"Outil {name} non disponible sur ce PC.", images
+
+    def _stream(self, text: str, files: list[str], tools: list[dict], speaker: "_Speaker") -> dict:
+        """Réponse en continu : chaque phrase est dite dès qu'elle arrive, pendant que la suite s'écrit."""
+        for ev in self.server.chat_stream(text, self.conv_id, files, tools):
+            kind = ev.get("type")
+            if kind == "sentence":
+                speaker.say(ev.get("text", ""))
+            elif kind == "call":
+                call = ev.get("call") or {}
+                args = call.get("args") if isinstance(call.get("args"), dict) else {}
+                result, images = self._run_tool(str(call.get("name", "")), args)
+                self.server.chat_result(ev["session"], call.get("id", ""), result, images)
+            elif kind == "done":
+                return ev["result"]
+            elif kind == "error":
+                raise ServerError(ev.get("detail") or "Erreur du serveur")
+        raise ServerError("Réponse interrompue : renvoyez votre demande.")
 
     def _client_tools(self, r: dict) -> dict:
         """Outils exécutés sur ce PC (Blender) à la demande du serveur, jusqu'à la réponse finale."""
@@ -400,22 +500,7 @@ class VoiceEngine(threading.Thread):
             pend = r["pending"]
             call = pend.get("call") or {}
             name, args = str(call.get("name", "")), call.get("args") or {}
-            self.ui.state("thinking", BLENDER_LABELS.get(name) or devicectl.LABELS.get(name, "outil du PC"))
-            images: list[str] = []
-            if name in devicectl.NAMES:                      # applis du PC, lecture en cours
-                result = devicectl.call(name, args if isinstance(args, dict) else {})
-            elif name.startswith("blender_"):
-                try:
-                    result, files = self.blender.call(name, args if isinstance(args, dict) else {})
-                except Exception as e:                       # jamais bloquer la conversation
-                    log.exception("Outil %s", name)
-                    result, files = f"Erreur : {e}", []
-                if files:                                    # rendus et exports : affichés dans un onglet
-                    self.ui.actions([{"type": "open", "path": f} for f in files])
-                if name == "blender_render":                 # Jarvis regarde son rendu pour le vérifier
-                    images = [b for b in (_thumb_b64(f) for f in files[:1]) if b]
-            else:
-                result = f"Outil {name} non disponible sur ce PC."
+            result, images = self._run_tool(name, args if isinstance(args, dict) else {})
             r = self.server.chat_continue(pend["session"], call.get("id", ""), result, images)
         return r
 
@@ -456,13 +541,19 @@ class VoiceEngine(threading.Thread):
         except Exception as e:
             self.ui.error(f"Synthèse vocale impossible : {e}")
             return
+        self._play(audio, rate)
+
+    def _play(self, audio: np.ndarray, rate: int, last: bool = True) -> bool:
+        """Joue un son ; renvoie False si l'utilisateur a interrompu Jarvis."""
         self.speaking = True
         self.ui.state("speaking", "parle")
         chunk = int(rate * 0.04)
+        stopped = False
         try:
             with sd.OutputStream(samplerate=rate, channels=1, dtype="int16") as out:
                 for i in range(0, len(audio), chunk):
                     if self.interrupt.is_set() or self.stop_flag.is_set():
+                        stopped = True
                         break
                     part = audio[i:i + chunk]
                     self.ui.level(level_of(part) * 1.2)
@@ -472,7 +563,9 @@ class VoiceEngine(threading.Thread):
         finally:
             self.speaking = False
             self.ui.level(0)
-            self._drain()
+            if last or stopped:
+                self._drain()
+        return not stopped
 
     def _chime(self) -> None:
         t = np.linspace(0, 0.09, int(22050 * 0.09), endpoint=False)

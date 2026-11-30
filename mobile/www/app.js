@@ -213,24 +213,44 @@ function meter(an, gain = 4) {
 }
 const stopMeter = () => { cancelAnimationFrame(rafId); orb && orb.setLevel(0); };
 
-async function say(text) {
-  const clean = text.replace(/https?:\/\/\S+/g, '').replace(/[*#_`>|]/g, ' ').trim();
-  if (!speak || !status?.tts || !/[\p{L}\p{N}]/u.test(clean)) return;
+const ttsAudio = (text) => api('/api/tts', { json: { text: text.slice(0, 3000) }, raw: true })
+  .then((r) => r.arrayBuffer()).then((b) => ctx().decodeAudioData(b));
+async function play(buf) {
   setState('speaking', 'parle');
-  try {
-    const r = await api('/api/tts', { json: { text: clean.slice(0, 3000) }, raw: true });
-    const buf = await ctx().decodeAudioData(await r.arrayBuffer());
-    const src = ctx().createBufferSource();
-    const an = ctx().createAnalyser(); an.fftSize = 1024;
-    src.buffer = buf; src.connect(an); an.connect(ctx().destination);
-    current = src;
-    meter(an);
-    await new Promise((res) => { src.onended = res; src.start(); });
-  } catch { /* voix indisponible : la réponse reste affichée */ }
+  const src = ctx().createBufferSource();
+  const an = ctx().createAnalyser(); an.fftSize = 1024;
+  src.buffer = buf; src.connect(an); an.connect(ctx().destination);
+  current = src;
+  meter(an);
+  await new Promise((res) => { src.onended = res; src.start(); });
   stopMeter();
   current = null;
 }
-function stopSpeaking() { if (current) { try { current.stop(); } catch {} current = null; } stopMeter(); }
+async function say(text) {
+  const clean = text.replace(/https?:\/\/\S+/g, '').replace(/[*#_`>|]/g, ' ').trim();
+  if (!speak || !status?.tts || !/[\p{L}\p{N}]/u.test(clean)) return;
+  try { await play(await ttsAudio(clean)); } catch { /* voix indisponible : la réponse reste affichée */ }
+  stopMeter();
+  current = null;
+}
+// Voix en continu : chaque phrase est synthétisée dès qu'elle arrive (en parallèle) et lue dans l'ordre
+let activeVoice = null;
+function newVoice() {
+  const v = { count: 0, stopped: false, chain: Promise.resolve() };
+  v.push = (text) => {
+    if (!speak || !status?.tts || v.stopped || !/[\p{L}\p{N}]/u.test(text)) return;
+    v.count++;
+    const audio = ttsAudio(text).catch(() => null);
+    v.chain = v.chain.then(async () => { const buf = await audio; if (buf && !v.stopped) await play(buf).catch(() => {}); });
+  };
+  activeVoice = v;
+  return v;
+}
+function stopSpeaking() {
+  if (activeVoice) activeVoice.stopped = true;
+  if (current) { try { current.stop(); } catch {} current = null; }
+  stopMeter();
+}
 
 // ---- pièces jointes : envoyées tout de suite, lues par le serveur en arrière-plan
 let pending = [];
@@ -297,16 +317,31 @@ async function send(text) {
   setState('thinking', ready.some((p) => !done(p)) ? 'lecture du fichier' : 'réflexion');
   let reply = '';
   try {
-    let r = await api('/api/chat', { json: { message: text, conversation_id: convId, source: 'mobile', files: ready.map((p) => p.id),
-      client_tools: nativeApps() ? DEVICE_TOOLS : [] } });
-    r = await runDeviceTools(r, typing);
+    const payload = { message: text, conversation_id: convId, source: 'mobile', files: ready.map((p) => p.id),
+      client_tools: nativeApps() ? DEVICE_TOOLS : [] };
+    const voice = newVoice();
+    let r, said = '';
+    try {
+      // réponse en continu : chaque phrase s'affiche et se dit dès qu'elle est écrite
+      r = await streamChat(payload, typing, (t) => {
+        said += (said ? ' ' : '') + t;
+        typing.classList.remove('typing');
+        typing.textContent = said;
+        msgs.scrollTop = msgs.scrollHeight;
+        voice.push(t);
+      });
+    } catch (e) {
+      if (!/not found|404/i.test(e.message)) throw e;
+      r = await runDeviceTools(await api('/api/chat', { json: payload }), typing);   // serveur plus ancien
+    }
     typing.remove();
     convId = r.conversation_id; store.set('conv', convId);
     reply = r.reply || '';
     add('assistant', reply, r.tools_used?.length ? 'outils : ' + r.tools_used.join(', ') : '');
     for (const a of r.actions || []) applyAction(a);
     busy = false;
-    await say(reply);
+    await voice.chain;
+    if (!voice.count && !voice.stopped) await say(reply);       // rien reçu en continu : lecture d'un bloc
   } catch (e) {
     typing.remove();
     busy = false;
@@ -416,6 +451,34 @@ async function deviceTool(name, args) {
   return 'Outil inconnu : ' + name;
 }
 // Le serveur demande d'exécuter un outil sur le téléphone : on l'exécute et on renvoie le résultat, jusqu'à la réponse
+const TOOL_TXT = { device_open_app: 'ouverture de l’appli', device_list_apps: 'applis du téléphone', device_media: 'lecture en cours' };
+async function streamChat(payload, typing, onSentence) {
+  const r = await api('/api/chat/stream', { json: payload, raw: true });
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '', result = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      const ev = JSON.parse(line);
+      if (ev.type === 'sentence') onSentence(ev.text);
+      else if (ev.type === 'call') {
+        if (typing.classList.contains('typing')) typing.innerHTML = `<i></i><i></i><i></i> ${esc(TOOL_TXT[ev.call.name] || 'outil du téléphone')}`;
+        const out = await deviceTool(ev.call.name, ev.call.args || {});
+        await api('/api/chat/result', { json: { session: ev.session, call_id: ev.call.id, result: out } });
+      } else if (ev.type === 'done') result = ev.result;
+      else if (ev.type === 'error') throw new Error(ev.detail || 'Erreur du serveur');
+    }
+  }
+  if (!result) throw new Error('Réponse interrompue : renvoyez votre demande.');
+  return result;
+}
 async function runDeviceTools(r, typing) {
   for (let i = 0; i < 12 && r && r.pending; i++) {
     const call = r.pending.call || {};

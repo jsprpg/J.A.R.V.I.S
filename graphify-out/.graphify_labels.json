@@ -22,9 +22,7 @@
   "26": "Pont Blender sans écran (serveur)",
   "27": "Client PC : visionneuse d'onglets",
   "30": "Gestionnaire d'intégrations",
-  "32": "Intégration Discord",
   "33": "Environnement Linux clos (Docker)",
-  "34": "Configuration du serveur (config.py)",
   "35": "Application Android : dépendances npm",
   "36": "Intégrations Meta (Instagram, Messenger)",
   "38": "Client PC : interface de discussion (app.js)",
@@ -37,7 +35,6 @@
   "50": "Intégration Slack",
   "51": "Boule animée (panel web)",
   "54": "Outils exécutés par le PC (clientlink)",
-  "56": "Routes des unités : actions",
   "58": "Installeur Windows (install.ps1)",
   "60": "Intégration Home Assistant",
   "63": "Canal en direct (bus d'évènements)",
@@ -53,7 +50,5 @@
   "73": "Application Android : version",
   "74": "Minuteurs programmables",
   "77": "Client PC : sonnerie des minuteurs",
-  "78": "Client PC : mise à jour automatique",
-  "86": "Routes des unités : modèles de requêtes",
-  "90": "API : connexion OAuth collée"
+  "78": "Client PC : mise à jour automatique"
 }

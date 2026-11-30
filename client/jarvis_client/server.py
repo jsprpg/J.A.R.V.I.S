@@ -48,6 +48,31 @@ class JarvisServer:
             body["client_tools"] = client_tools
         return self._req("POST", "/api/chat", json=body).json()
 
+    def chat_stream(self, message: str, conversation_id: str | None, files: list[str] | None = None,
+                    client_tools: list[dict] | None = None):
+        """Réponse en continu (serveur 1.7 et plus) : produit les évènements « sentence », « call », « done »,
+        « error » au fil de l'écriture. NotImplementedError si le serveur est plus ancien."""
+        import json
+        body = {"message": message, "conversation_id": conversation_id, "source": "client", "files": files or []}
+        if client_tools:
+            body["client_tools"] = client_tools
+        try:
+            with self.client.stream("POST", self.url + "/api/chat/stream", json=body) as r:
+                if r.status_code == 404:
+                    raise NotImplementedError
+                if r.status_code >= 400:
+                    r.read()
+                    self._check(r)
+                for line in r.iter_lines():
+                    if line.strip():
+                        yield json.loads(line)
+        except httpx.HTTPError as e:
+            raise ServerError(f"Serveur injoignable ({self.url}) : {e}") from e
+
+    def chat_result(self, session: str, call_id: str, result: str, images: list[str] | None = None) -> None:
+        self._req("POST", "/api/chat/result", json={"session": session, "call_id": call_id, "result": result,
+                                                   "images": images or []})
+
     def chat_continue(self, session: str, call_id: str, result: str, images: list[str] | None = None) -> dict:
         """Résultat d'un outil exécuté sur ce PC (Blender…) : renvoie l'appel suivant ou la réponse finale.
         images : rendus (JPEG base64) que Jarvis regarde pour vérifier son travail."""

@@ -484,6 +484,58 @@ VIEWS.chat = async (root) => {
     setState('idle', 'en veille');
   }
 
+  // Voix en continu : chaque phrase est synthétisée dès qu'elle arrive (en parallèle) et dite dans l'ordre
+  const ttsBuf = (text) => fetch('/api/tts', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })
+    .then((r) => { if (!r.ok) throw new Error('tts'); return r.arrayBuffer(); }).then((b) => ctx().decodeAudioData(b));
+  function newVoice() {
+    const v = { count: 0, chain: Promise.resolve() };
+    v.push = (text) => {
+      if (!speak || !/[\p{L}\p{N}]/u.test(text)) return;
+      v.count++;
+      if (!st.tts) { v.chain = v.chain.then(() => say(text)); return; }
+      const audio = ttsBuf(text).catch(() => null);
+      v.chain = v.chain.then(async () => {
+        const buf = await audio;
+        if (!buf || !speak) return;
+        setState('speaking', 'parle');
+        const src = ctx().createBufferSource();
+        const an = ctx().createAnalyser(); an.fftSize = 1024;
+        src.buffer = buf; src.connect(an); an.connect(ctx().destination);
+        currentAudio = src;
+        meter(an);
+        await new Promise((res) => { src.onended = res; src.start(); });
+        stopMeter();
+        currentAudio = null;
+      });
+    };
+    return v;
+  }
+  async function streamChat(payload, onSentence) {
+    const r = await fetch('/api/chat/stream', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (r.status === 404) return null;                       // serveur plus ancien
+    if (!r.ok) { let d = r.statusText; try { d = (await r.json()).detail || d; } catch {} throw new Error(d); }
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', result = null;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === 'sentence') onSentence(ev.text);
+        else if (ev.type === 'done') result = ev.result;
+        else if (ev.type === 'error') throw new Error(ev.detail || 'Erreur du serveur');
+      }
+    }
+    if (!result) throw new Error('Réponse interrompue : renvoyez votre demande.');
+    return result;
+  }
+
   // ---- pièces jointes : envoi immédiat, lecture en arrière-plan, progression dans les pastilles
   let pending = [];
   const bar = $('#attach-bar');
@@ -546,11 +598,15 @@ VIEWS.chat = async (root) => {
     $('#input').value = '';
     setState('thinking', reading ? 'lecture du fichier' : 'réflexion');
     try {
-      const r = await api('/api/chat', { json: { message: text, conversation_id: convId, source: 'panel', files: ids } });
+      const payload = { message: text, conversation_id: convId, source: 'panel', files: ids };
+      const voice = newVoice();
+      const r = await streamChat(payload, voice.push) || await api('/api/chat', { json: payload });
       convId = r.conversation_id;
       sessionStorage.setItem('jarvis_conv', convId);
       add('assistant', r.reply, `${fmt(r.usage.total_tokens)} tokens${r.tools_used.length ? ' · outils : ' + r.tools_used.join(', ') : ''}`);
-      await say(r.reply);
+      await voice.chain;
+      if (voice.count) setState('idle', 'en veille');
+      else await say(r.reply);                                   // rien reçu en continu : lecture d'un bloc
     } catch (e) {
       setState('error', 'erreur');
       add('assistant', 'Erreur : ' + e.message);

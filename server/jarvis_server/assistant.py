@@ -430,7 +430,8 @@ class Assistant:
     async def ask(self, text: str, source: str = "api", conversation_id: str | None = None,
                   allow_tools: bool = True, extra_context: str | None = None,
                   files: list[str] | None = None, client_tools: list[dict] | None = None,
-                  client_call: Any = None) -> dict[str, Any]:
+                  client_call: Any = None, on_text: Any = None) -> dict[str, Any]:
+        """on_text(texte) : reçoit la réponse au fil de l'écriture (voix en continu, /api/chat/stream)."""
         conversation_id = conversation_id or secrets.token_hex(8)
         with_tools = allow_tools and config.data.get("tools_enabled", True)
         model = config.data["model"]
@@ -460,6 +461,8 @@ class Assistant:
         if not files and not images:
             fast = await fastpath.answer(text, source, ctx, client_names, client_call, bool(with_tools))
             if fast:                     # ordre simple : réponse immédiate, sans passer par l'IA
+                if on_text:
+                    on_text(fast["reply"])
                 db.add_message(conversation_id, source, "user", text)
                 db.add_message(conversation_id, source, "assistant", fast["reply"])
                 live = _LIVE.get(conversation_id)
@@ -499,8 +502,33 @@ class Assistant:
         forced = False
         for _ in range(MAX_TOOL_ROUNDS + (8 if client_names else 0) + 1):   # la 3D demande plus d'étapes
             t0 = time.perf_counter()
-            res = await llm.chat(messages, tools=tools, model=model,
-                                 options={**base_opts, **({"temperature": 0} if forced else {})} or None)
+            opts = {**base_opts, **({"temperature": 0} if forced else {})} or None
+            if on_text is None:
+                res = await llm.chat(messages, tools=tools, model=model, options=opts)
+            else:
+                # Voix en continu : le texte part dès qu'il s'écrit, sauf si la réponse risque d'être rejetée
+                # (outil obligatoire pas encore appelé) ou si le modèle laisse fuir sa réflexion (« thought… »).
+                gate = {"buf": "", "open": None, "allowed": not (hint and not tools_used and not forced)}
+
+                async def on_delta(kind: str, txt: str, gate: dict = gate) -> None:
+                    if kind != "text" or not gate["allowed"] or gate["open"] is False:
+                        return
+                    if gate["open"]:
+                        on_text(txt)
+                        return
+                    gate["buf"] += txt
+                    head = gate["buf"].lstrip()
+                    if re.match(r"thought\b", head) or head.startswith("<") or "<channel|>" in head:
+                        gate["open"] = False
+                    elif len(head) >= 12:
+                        gate["open"] = True
+                        on_text(gate["buf"])
+
+                res = await llm.chat_stream(messages, tools=tools, model=model, options=opts,
+                                            think=config.data.get("think"), on_delta=on_delta)
+                if gate["open"] is None and gate["allowed"] and gate["buf"].strip() and \
+                        not (res.get("message") or {}).get("tool_calls"):
+                    on_text(gate["buf"])            # réponse très courte (moins de 12 caractères)
             elapsed = int((time.perf_counter() - t0) * 1000)
             pt, ct = res.get("prompt_eval_count", 0) or 0, res.get("eval_count", 0) or 0
             usage["prompt_tokens"] += pt
