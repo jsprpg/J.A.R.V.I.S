@@ -38,6 +38,7 @@ DEFAULTS: dict[str, Any] = {
     # vitesse (petites machines) : réponses instantanées sans IA pour les ordres simples, modèle préchauffé au
     # démarrage, taille de contexte fixe par modèle (un changement de num_ctx fait recharger le modèle)
     "fast_intents": True,
+    "weather_city": "",         # ville par défaut de la météo instantanée (vide : sans ville dite, l'IA répond)
     "warmup": True,
     "fixed_ctx": True,
     "light_tools": "auto",      # mode léger : auto (modèles hybrides, Llama 3), on, off

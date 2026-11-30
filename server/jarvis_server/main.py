@@ -397,7 +397,7 @@ async def del_memory(mid: str, who: str = Auth):
 EDITABLE = {"assistant_name", "language", "ollama_url", "model", "system_prompt", "keep_alive",
             "tools_enabled", "history_turns", "options", "stt", "tts", "reports", "think", "public_url",
             "mail_digest", "files", "updates", "web", "timers", "code", "studio3d", "fast_intents", "warmup",
-            "fixed_ctx", "light_tools"}
+            "fixed_ctx", "light_tools", "weather_city"}
 
 
 @app.get("/api/config")
