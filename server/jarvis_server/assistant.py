@@ -309,6 +309,33 @@ LIGHT_GROUPS = [
 ]
 
 
+# Mode léger : si l'outil voulu n'a pas été envoyé, le modèle charge lui-même la famille qui lui manque
+FAMILIES = {
+    "minuteurs": ("timer_",), "applis": ("app_action", "device_"), "code": ("code_",), "3d": ("studio3d_", "blender_"),
+    "affichage": ("open_tab", "close_tabs"), "fichiers": FILE_ROUTE, "e-mails": ("google_", "microsoft_", "email_",
+                                                                                  "mail_report"),
+    "agenda": ("google_", "microsoft_"), "domotique": ("homeassistant_",),
+    "messagerie": ("discord_", "telegram_", "whatsapp_", "instagram_", "messenger_", "slack_"),
+    "taches": ("task_goal_",), "rapports": ("daily_report", "token_usage", "task_status"),
+}
+MORE_TOOL = {"type": "function", "function": {
+    "name": "tools_more",
+    "description": "Charge une famille d'outils qui ne t'a pas été fournie pour cette demande (seulement si tu en as "
+                   "besoin) : " + ", ".join(FAMILIES) + ".",
+    "parameters": {"type": "object", "properties": {"famille": {"type": "string", "enum": list(FAMILIES)}},
+                   "required": ["famille"]}}}
+
+
+def more_tools(full: list[dict], current: list[dict], family: str) -> tuple[list[dict], list[str]]:
+    """Ajoute à la liste courante les outils d'une famille ; renvoie (nouvelle liste, noms ajoutés)."""
+    pre = FAMILIES.get(str(family or "").strip().lower())
+    if not pre:
+        return current, []
+    have = {t["function"]["name"] for t in current}
+    added = [t for t in full if t["function"]["name"].startswith(pre) and t["function"]["name"] not in have]
+    return current + added, [t["function"]["name"] for t in added]
+
+
 def light_select(tools: list[dict], text: str, has_files: bool, keep: list[str] | None = None) -> list[dict]:
     """Outils du mode léger : le socle, les familles que la demande évoque, et ceux déjà présents dans la
     conversation (la liste ne fait que grandir : la question suivante prolonge toujours le même prompt)."""
@@ -538,9 +565,12 @@ class Assistant:
                         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
                         "tools_used": fast["tools_used"], "model": "réponse instantanée",
                         "actions": ctx["actions"][:8]}
+        full_tools = tools
         if tools and await llm.light_mode(model):
             keep = (_LIVE.get(conversation_id) or {}).get("tools") or []
             tools = light_select(tools, text, bool(conv_files), keep)
+            if len(tools) < len(full_tools):
+                tools = tools + ([] if any(t["function"]["name"] == "tools_more" for t in tools) else [MORE_TOOL])
         hint = routing_hint(text, [t["function"]["name"] for t in tools], bool(conv_files)) if tools else None
         system = self.system_message(extra_context, with_tools, source, client_names)
         messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
@@ -644,7 +674,11 @@ class Assistant:
                 tools_used.append(name)
                 shots: list[str] = []
                 try:
-                    if name in client_names:                      # exécuté par le logiciel PC
+                    if name == "tools_more":                     # mode léger : famille d'outils chargée à la demande
+                        tools, added = more_tools(full_tools or [], tools or [], str(args.get("famille", "")))
+                        out = ("Outils ajoutés : " + ", ".join(added) + ". Utilise-les maintenant.") if added else \
+                            "Aucun outil de plus dans cette famille (ou famille inconnue)."
+                    elif name in client_names:                    # exécuté par le logiciel PC
                         out = await client_call(name, dict(args))
                         if isinstance(out, tuple):
                             out, shots = out

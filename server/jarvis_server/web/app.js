@@ -49,6 +49,7 @@ const ICONS = {
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
+  agent: '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V4M9 13h.01M15 13h.01M9 16.5h6"/><circle cx="12" cy="3.5" r="1"/>',
   code: '<path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
@@ -60,6 +61,7 @@ const NAV = [
   ['mail', 'Rapport des e-mails', 'mail'],
   ['chat', 'Parler à Jarvis', 'chat'],
   ['timers', 'Minuteurs', 'timer'],
+  ['agent', 'Agent', 'agent'],
   ['studio', 'Studio code & 3D', 'code'],
   ['files', 'Fichiers & vidéos', 'clip'],
   ['models', 'Modèles IA', 'models'],
@@ -1604,6 +1606,80 @@ async function watchTimers() {
     }
   }
 }
+
+// ---------------------------------------------------------------- agent : tâches de fond, validations, journal
+const TASK_STATES = { running: ['accent', 'en cours'], paused: ['', 'en pause'], stopped: ['', 'arrêtée'],
+  done: ['good', 'terminée'], blocked: ['warn', 'bloquée'] };
+VIEWS.agent = async (root) => {
+  root.innerHTML = head('Agent', 'Jarvis travaille seul sur des objectifs longs (recherches, comparatifs, organisation, tri d’e-mails…). Il ne fait jamais lui-même une action visible par d’autres : envois, événements et domotique attendent votre validation ici.',
+    `<button class="btn danger" id="ag-stop">Tout arrêter</button>`) + `
+    <div class="card"><h2>Nouvelle tâche de fond</h2>
+      <textarea id="ag-goal" placeholder="Ex. Compare les trois meilleurs aspirateurs robots à moins de 400 € et fais-moi un résumé avec les liens" style="min-height:70px"></textarea>
+      <div class="row" style="margin-top:10px"><button class="btn primary" id="ag-new">Lancer</button><span class="muted small">Vous pouvez aussi le demander à Jarvis : « occupe-toi de… en arrière-plan ».</span></div>
+    </div>
+    <div class="card"><div class="card-head"><h2>Validations</h2><span id="ag-pending" class="badge"></span></div><div id="ag-appr"></div></div>
+    <div class="card"><h2>Tâches</h2><div id="ag-tasks"></div></div>
+    <div class="card"><h2>Journal de l’agent</h2><p class="muted small" style="margin-top:0">Chaque outil utilisé par une IA de fond (tâches, code, 3D), avec son résultat.</p><div id="ag-log"></div></div>`;
+  const pre = (o) => `<pre class="mono small" style="white-space:pre-wrap;margin:6px 0 0;max-height:160px;overflow:auto">${esc(JSON.stringify(o, null, 1))}</pre>`;
+  async function refresh() {
+    const d = await api('/api/tasks');
+    const pend = d.approvals.filter((a) => a.status === 'pending');
+    $('#ag-pending', root).textContent = pend.length ? `${pend.length} en attente` : 'aucune en attente';
+    $('#ag-pending', root).className = 'badge ' + (pend.length ? 'warn' : '');
+    $('#ag-appr', root).innerHTML = d.approvals.length ? d.approvals.slice(0, 20).map((a) => `
+      <div class="list-row" style="display:block;padding:10px 0;border-bottom:1px solid var(--border)">
+        <div class="row"><b>${esc(a.label)}</b><span class="spacer"></span>${a.status === 'pending'
+          ? `<button class="btn sm primary" data-ok="${a.id}">Valider</button><button class="btn sm" data-no="${a.id}">Refuser</button>`
+          : `<span class="badge ${a.status === 'done' ? 'good' : ''}">${a.status === 'done' ? 'validée' : 'refusée'}</span>`}</div>
+        <div class="muted small">${esc(a.asked.replace('T', ' '))} · tâche ${esc(a.goal)} · outil ${esc(a.tool)}</div>
+        ${a.status === 'pending' ? pre(a.args) : a.result ? `<div class="small muted">${esc(a.result.slice(0, 300))}</div>` : ''}
+      </div>`).join('') : '<div class="list-empty">Aucune action à valider.</div>';
+    $('#ag-tasks', root).innerHTML = d.tasks.length ? d.tasks.map((t) => {
+      const [cls, txt] = TASK_STATES[t.status] || ['', t.status || ''];
+      return `<div style="padding:12px 0;border-bottom:1px solid var(--border)">
+        <div class="row"><b style="flex:1">${esc(t.goal)}</b><span class="badge ${cls}">${txt}</span><span class="muted small">cycle ${t.cycle || 0}</span></div>
+        ${t.result ? `<p class="small" style="margin:6px 0">${esc(t.result)}</p>` : ''}
+        ${t.plan ? `<details><summary class="small">Plan de travail</summary><pre class="mono small" style="white-space:pre-wrap">${esc(t.plan)}</pre></details>` : ''}
+        <div class="row" style="margin-top:8px;flex-wrap:wrap">
+          ${t.status === 'running' ? `<button class="btn sm" data-act="pause" data-slug="${t.slug}">Pause</button>` : t.status !== 'done' ? `<button class="btn sm" data-act="resume" data-slug="${t.slug}">Reprendre</button>` : ''}
+          ${t.status !== 'done' && t.status !== 'stopped' ? `<button class="btn sm" data-act="stop" data-slug="${t.slug}">Arrêter</button>` : ''}
+          <input class="ag-note" data-slug="${t.slug}" placeholder="Remarque pour la suite…" style="max-width:300px">
+          <button class="btn sm ghost" data-del="${t.slug}">${icon('trash')}</button>
+        </div></div>`;
+    }).join('') : '<div class="list-empty">Aucune tâche de fond.</div>';
+    const lvl = (l) => `<span class="badge ${l === 'error' ? 'bad' : l === 'warning' ? 'warn' : ''}">${esc(l)}</span>`;
+    $('#ag-log', root).innerHTML = d.journal.length ? `<table><tbody>${d.journal.slice(0, 80).map((e) => `<tr><td class="mono small" style="white-space:nowrap">${esc(e.ts.replace('T', ' '))}</td><td>${lvl(e.level)}</td><td class="small">${esc(e.message)}</td></tr>`).join('')}</tbody></table>` : '<div class="list-empty">Rien pour l’instant.</div>';
+    $$('[data-ok],[data-no]', root).forEach((b) => (b.onclick = () => guard(b, async () => {
+      const ok = !!b.dataset.ok;
+      const r = await api(`/api/approvals/${ok ? b.dataset.ok : b.dataset.no}`, { json: { approve: ok } });
+      toast(ok ? `Validée : ${r.result.slice(0, 120)}` : 'Action refusée', ok ? 'success' : '');
+      refresh();
+    })));
+    $$('[data-act]', root).forEach((b) => (b.onclick = () => guard(b, async () => { await api(`/api/tasks/${b.dataset.slug}/${b.dataset.act}`, { json: {} }); refresh(); })));
+    $$('[data-del]', root).forEach((b) => (b.onclick = () => {
+      if (!confirm('Supprimer cette tâche et son plan ?')) return;
+      guard(b, async () => { await api('/api/tasks/' + b.dataset.del, { method: 'DELETE' }); refresh(); });
+    }));
+    $$('.ag-note', root).forEach((i) => (i.onkeydown = (e) => {
+      if (e.key !== 'Enter' || !i.value.trim()) return;
+      guard(null, async () => { await api(`/api/tasks/${i.dataset.slug}/note`, { json: { note: i.value } }); toast('Remarque transmise pour le prochain cycle', 'success'); refresh(); });
+    }));
+  }
+  $('#ag-new', root).onclick = (e) => guard(e.currentTarget, async () => {
+    const goal = $('#ag-goal', root).value.trim();
+    await api('/api/tasks', { json: { goal } });
+    $('#ag-goal', root).value = '';
+    toast('Tâche lancée : Jarvis y travaille en arrière-plan', 'success');
+    refresh();
+  });
+  $('#ag-stop', root).onclick = (e) => {
+    if (!confirm('Arrêter toutes les IA de fond (tâches, code, 3D) ?')) return;
+    guard(e.currentTarget, async () => { const r = await api('/api/agents/stop-all', { method: 'POST' }); toast(`${r.stopped.length} élément(s) arrêté(s)`, 'success'); refresh(); });
+  };
+  await refresh();
+  const timer = setInterval(() => { if (!document.activeElement || !document.activeElement.classList.contains('ag-note')) refresh().catch(() => {}); }, 5000);
+  return () => clearInterval(timer);
+};
 
 VIEWS.timers = async (root) => {
   const [data, cfg] = await Promise.all([api('/api/timers'), api('/api/config')]);

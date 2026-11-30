@@ -893,6 +893,78 @@ async def events(limit: int = 200, who: str = Auth):
     return db.events(min(limit, 1000))
 
 
+# ----- agent : tâches de fond, validations, journal, arrêt d'urgence ----------------------------------------
+class TaskIn(BaseModel):
+    goal: str = ""
+    note: str = ""
+
+
+class DecisionIn(BaseModel):
+    approve: bool
+
+
+@app.get("/api/tasks")
+async def tasks_list(who: str = Auth):
+    from . import approvals, goalmode
+    journal = [e for e in db.events(600) if e.get("source") in ("agent", "goals", "approvals")][:200]
+    return {"tasks": goalmode.tasks()[:50], "approvals": approvals.items()[:60],
+            "pending": len(approvals.items("pending")), "journal": journal}
+
+
+@app.post("/api/tasks")
+async def tasks_new(body: TaskIn, who: str = Auth):
+    from . import goalmode
+    if len(body.goal.strip()) < 8:
+        raise HTTPException(400, "Décrivez l'objectif en une phrase complète.")
+    try:
+        return goalmode.new_task(body.goal)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.post("/api/tasks/{slug}/{action}")
+async def tasks_action(slug: str, action: str, body: TaskIn | None = None, who: str = Auth):
+    from . import goalmode
+    if not slug.startswith("t-") or not goalmode.load(slug):
+        raise HTTPException(404, "Tâche introuvable.")
+    try:
+        if action == "pause":
+            return goalmode.pause(slug)
+        if action == "stop":
+            return goalmode.pause(slug, final=True)
+        if action == "resume":
+            return goalmode.start(slug)
+        if action == "note":
+            return goalmode.note(slug, (body.note if body else "") or "")
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    raise HTTPException(404, "Action inconnue.")
+
+
+@app.delete("/api/tasks/{slug}")
+async def tasks_delete(slug: str, who: str = Auth):
+    from . import goalmode
+    if not slug.startswith("t-"):
+        raise HTTPException(404, "Tâche introuvable.")
+    goalmode.clear(slug)
+    return {"ok": True}
+
+
+@app.post("/api/approvals/{aid}")
+async def approval_decide(aid: str, body: DecisionIn, who: str = Auth):
+    from . import approvals
+    try:
+        return await approvals.decide(aid, body.approve)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.post("/api/agents/stop-all")
+async def agents_stop_all(who: str = Auth):
+    from . import goalmode
+    return {"stopped": goalmode.stop_all()}
+
+
 # ----- application mobile (Android) ------------------------------------------------------------------------
 class PairIn(BaseModel):
     code: str
