@@ -96,6 +96,11 @@ class Api:
         if self._engine:
             self._engine.detach(key)
 
+    def confirm_answer(self, cid: str, ok: bool) -> None:
+        """Boîte « Jarvis demande votre accord » (renommer, déplacer, Corbeille) : Confirmer ou Annuler."""
+        if self._engine:
+            self._engine.confirm_answer(str(cid), bool(ok))
+
     # ----- mise à jour du logiciel ----------------------------------------------------------------
     def check_update(self) -> dict:
         srv = self._engine.server if self._engine else None
@@ -228,6 +233,24 @@ def main() -> None:
 
     engine = VoiceEngine(s, UI(call_js))
     api._engine = engine
+
+    reduced = {"on": bool(s.get("start_minimized"))}
+
+    def attention() -> None:                         # une demande d'accord doit être vue : fenêtre ré-affichée
+        try:
+            if reduced["on"]:
+                window.restore()
+            window.show()
+        except Exception:
+            pass
+
+    engine.on_attention = attention
+    try:
+        window.events.minimized += lambda *a: reduced.update(on=True)
+        window.events.restored += lambda *a: reduced.update(on=False)
+        window.events.maximized += lambda *a: reduced.update(on=False)
+    except Exception:                                # ancienne version de pywebview : sans gravité
+        pass
     api._timers = TimerWatch(engine, UI(call_js))
     if local:
         api._viewer = Viewer(local, lambda: engine.server, engine.local_paths)

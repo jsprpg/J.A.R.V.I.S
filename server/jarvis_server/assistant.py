@@ -230,7 +230,19 @@ APPS_RE = (r"\b(itin[ée]raire|emm[eè]ne[- ]moi|guide[- ]moi|navigation|gps|goo
            r"(mets|joue|lance)[- ](moi )?(de la musique|la chanson|le morceau|l'album|la playlist|du )|"
            r"musique suivante|chanson suivante|morceau suivant|pause la musique|mets en pause|reprends la musique|"
            r"monte le son|baisse le son|coupe le son|volume)\b")
-LOCAL_3D_RE = r"\b(mon blender|sur mon pc|en local|sur ce pc|dans blender sur|chez moi)\b"
+APPS_TOOLS = ("app_action", "device_open_app", "device_list_apps", "device_media")
+# --- Logiciel PC : regarder l'écran (sur demande seulement) et gérer les fichiers de l'utilisateur ---
+SCREEN_RE = (r"(?=.*\b(mon|l'|cet|cette|ma|la|sur l'|sur mon) ?([ée]cran|fen[êe]tre)\b)(?=.*\b(regarde|vois|voir|"
+             r"v[ée]rifie|"
+             r"analyse|lis|lire|d[ée]cri\w*|qu'est-ce|que se passe|aide|ne va pas|marche pas|affich\w*|erreur|"
+             r"bug|probl[èe]me|comprends))|\b(capture d'[ée]cran|screenshot)\b")
+PC_FILES_RE = (r"\b(mes fichiers|mon fichier|fichiers? (du|de mon|sur le|sur mon) (pc|ordinateur)|mes dossiers|"
+               r"(le|un|ce|du|mon|nouveau) dossier|t[ée]l[ée]chargements|mon bureau|sur le bureau|du bureau|"
+               r"mes documents|mes images|mes photos|mes vid[ée]os|ma musique|corbeille|renomme\w*|d[ée]place\w*|"
+               r"(cherche|trouve|retrouve|ouvre|supprime|efface|range)[- ](moi )?(le|la|les|un|une|mon|ma|mes|ce|"
+               r"cette|ces) (fichiers?|documents?|pdf|photos?|images?|vid[ée]os?|tableurs?|pr[ée]sentations?))\b")
+# --- fin logiciel PC ---
+LOCAL_3D_RE =r"\b(mon blender|sur mon pc|en local|sur ce pc|dans blender sur|chez moi)\b"
 WEB_ROUTE = ("web_search",)
 URL_ROUTE = ("read_url",)
 # Afficher dans le logiciel PC (onglets) : prioritaire sur la lecture d'un lien, sauf si on demande aussi de le lire
@@ -262,6 +274,17 @@ def routing_hint(text: str, tool_names: list[str], has_files: bool = False) -> s
         hints.append("les applications de l'appareil : app_action (Maps, Waze, YouTube Music, Spotify, appel, "
                      "SMS, WhatsApp, e-mail…), device_open_app pour ouvrir une appli, device_media pour la lecture "
                      "(pause, suivant, volume)")
+    # --- logiciel PC : écran et fichiers ---
+    if "device_screenshot" in tool_names and re.search(SCREEN_RE, low):
+        show = False                    # « montre ce qu'il y a sur mon écran » : regarder, pas ouvrir d'onglet
+        hints.append("l'écran de l'utilisateur : device_screenshot pour le regarder (écran principal, ou fenetre "
+                     "pour la fenêtre active), puis réponds d'après l'image")
+    pc_files = "device_file_search" in tool_names and re.search(PC_FILES_RE, low)
+    if pc_files:
+        hints.append("les fichiers du PC : device_file_search pour trouver un fichier par son nom, device_file_list "
+                     "pour voir un dossier, device_file_open pour l'ouvrir, device_file_action pour renommer, "
+                     "déplacer, créer un dossier ou mettre à la Corbeille (l'utilisateur confirme à l'écran)")
+    # --- fin logiciel PC ---
     if "timer_create" in tool_names and re.search(TIMER_RE, low):
         hints.append("les minuteurs : timer_create pour programmer (durée, heure, jours), timer_list pour la liste, "
                      "timer_cancel pour annuler, timer_pause")
@@ -277,8 +300,8 @@ def routing_hint(text: str, tool_names: list[str], has_files: bool = False) -> s
         hints.append("l'affichage dans le logiciel : open_tab pour ouvrir un onglet (file_id d'un fichier reçu, url "
                      "d'une page ou d'une vidéo, youtube_search, ou web_search pour afficher une page de résultats), close_tabs pour fermer")
     for pattern, prefixes, label in ROUTES:
-        if has_files and prefixes == FILE_ROUTE:
-            continue                    # le contenu des fichiers de la conversation est déjà fourni
+        if (has_files or pc_files) and prefixes == FILE_ROUTE:
+            continue                    # contenu déjà fourni, ou fichiers du PC (device_file_*) et non reçus
         if show and prefixes == URL_ROUTE and not re.search(READ_RE, low):
             continue                    # « ouvre ce lien » : on l'affiche, inutile de le lire en entier
         if re.search(pattern, low) and any(n.startswith(prefixes) for n in tool_names):
@@ -299,7 +322,9 @@ FILES_RE = (r"\b(fichiers?|documents?|pdf|pi[eè]ces? jointes?|vid[ée]os?|trans
             r"pr[ée]sentation|diapos?)\b")
 LIGHT_GROUPS = [
     (TIMER_RE, ("timer_",)),
-    (APPS_RE, ("app_action", "device_")),
+    (APPS_RE, APPS_TOOLS),
+    (SCREEN_RE, ("device_screenshot",)),
+    (PC_FILES_RE, ("device_file_",)),
     (CODE_RE, ("code_",)),
     (BLENDER_RE, ("studio3d_", "blender_")),
     (DISPLAY_RE, ("open_tab", "close_tabs")),
@@ -473,6 +498,18 @@ class Assistant:
                              "volume). Pour un appel ou un message, tu ne fais que PRÉPARER : l'utilisateur appuie "
                              "lui-même sur Appeler / Envoyer. Une musique à écouter va dans YouTube Music (app_action), "
                              "une vidéo à regarder dans un onglet (open_tab).")
+                # --- logiciel PC : écran et fichiers ---
+                if "device_screenshot" in (client_names or []):
+                    parts.append("Quand l'utilisateur te demande de regarder son écran, device_screenshot te montre "
+                                 "une capture : décris ce que tu y vois réellement. Ne capture jamais l'écran sans "
+                                 "qu'il le demande.")
+                if "device_file_search" in (client_names or []):
+                    parts.append("Sur son PC, tu peux chercher ses fichiers par nom (device_file_search), lister un "
+                                 "dossier (device_file_list), ouvrir un fichier (device_file_open), et renommer, "
+                                 "déplacer, créer un dossier ou mettre à la Corbeille (device_file_action) : il "
+                                 "confirme chaque modification à l'écran, et « supprimer » veut dire « mettre à la "
+                                 "Corbeille ». Utilise les chemins complets renvoyés par la recherche.")
+                # --- fin logiciel PC ---
             if any(n.startswith("blender_") for n in client_names or []):
                 parts.append(BLENDER_GUIDE)
         if extra_context:
@@ -691,8 +728,16 @@ class Assistant:
                 limit = 6000
                 if name in websearch.TOOL_NAMES and base_opts["num_ctx"] >= 16384:
                     limit = 11000                     # plusieurs pages lues : résultat plus long si le contexte suit
+                if name == "device_screenshot" and shots and not sees:     # logiciel PC : écran
+                    out = ("Capture faite, mais le modèle actuel ne voit pas les images : dis à l'utilisateur que "
+                           "tu ne peux pas regarder son écran avec ce modèle (choisir un modèle avec vision).")
                 messages.append({"role": "tool", "content": str(out)[:limit], "tool_name": name})
-                if shots and sees and looks < 3:
+                if name == "device_screenshot" and shots and sees:         # logiciel PC : écran
+                    messages.append({"role": "user", "images": shots[:1], "content":
+                                     "[Capture de mon écran, envoyée automatiquement par l'outil device_screenshot] "
+                                     "Réponds à ma demande d'après ce que montre réellement cette image ; si un "
+                                     "élément n'est pas lisible, dis-le au lieu de deviner."})
+                elif shots and sees and looks < 3:
                     # auto-vérification : le modèle regarde son rendu et corrige ce qui ne correspond pas
                     looks += 1
                     messages.append({"role": "user", "images": shots[:1], "content":

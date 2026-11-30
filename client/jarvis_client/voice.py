@@ -211,6 +211,8 @@ class VoiceEngine(threading.Thread):
         self.server_info: dict = {}
         self.conv_id: str | None = None
         self.conv_last = 0.0
+        self.confirms: dict[str, list] = {}       # accords demandés à l'utilisateur : id → [évènement, réponse]
+        self.on_attention: Callable[[], None] | None = None   # ramène la fenêtre au premier plan
         self.reload_needed = threading.Event()
 
     # ----- initialisation ------------------------------------------------------------------
@@ -478,11 +480,14 @@ class VoiceEngine(threading.Thread):
         return True
 
     def _run_tool(self, name: str, args: dict) -> tuple[str, list[str]]:
-        """Outil exécuté sur ce PC à la demande du serveur (applis, lecture en cours, Blender)."""
-        self.ui.state("thinking", BLENDER_LABELS.get(name) or devicectl.LABELS.get(name, "outil du PC"))
+        """Outil exécuté sur ce PC à la demande du serveur (applis, lecture en cours, écran, fichiers, Blender)."""
+        label = BLENDER_LABELS.get(name) or devicectl.LABELS.get(name, "outil du PC")
+        self.ui.state("thinking", label)
         images: list[str] = []
         if name in devicectl.NAMES:
-            return devicectl.call(name, args), images
+            result, images = devicectl.run(name, args, self._confirm)
+            self.ui.state("thinking", label)             # après une éventuelle boîte de confirmation
+            return result, images
         if name.startswith("blender_"):
             try:
                 result, files = self.blender.call(name, args)
@@ -495,6 +500,37 @@ class VoiceEngine(threading.Thread):
                 images = [b for b in (_thumb_b64(f) for f in files[:1]) if b]
             return result, images
         return f"Outil {name} non disponible sur ce PC.", images
+
+    def _confirm(self, question: str, detail: str = "", timeout: float = devicectl.fileops.CONFIRM_TIMEOUT) -> bool:
+        """Demande l'accord de l'utilisateur (boîte Confirmer / Annuler) et attend sa réponse.
+        Pas de réponse à temps, clic sur la boule ou fermeture du logiciel : refus."""
+        import uuid
+        cid = uuid.uuid4().hex[:12]
+        done = threading.Event()
+        self.confirms[cid] = [done, False]
+        self.ui.state("thinking", "en attente de votre accord")
+        self.ui.js("askConfirm", cid, question, detail)
+        if self.on_attention:
+            try:
+                self.on_attention()
+            except Exception:
+                pass
+        t0 = time.time()
+        try:
+            while not done.wait(0.2):
+                if self.stop_flag.is_set() or self.interrupt.is_set() or time.time() - t0 > timeout:
+                    return False
+            return bool(self.confirms[cid][1])
+        finally:
+            self.confirms.pop(cid, None)
+            self.ui.js("closeConfirm", cid)
+
+    def confirm_answer(self, cid: str, ok: bool) -> None:
+        """Réponse de l'utilisateur à une demande d'accord (bouton Confirmer / Annuler)."""
+        entry = self.confirms.get(str(cid))
+        if entry:
+            entry[1] = bool(ok)
+            entry[0].set()
 
     def _stream(self, text: str, files: list[str], tools: list[dict], speaker: "_Speaker") -> dict:
         """Réponse en continu : chaque phrase est dite dès qu'elle arrive, pendant que la suite s'écrit."""
