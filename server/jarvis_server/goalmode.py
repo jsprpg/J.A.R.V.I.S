@@ -315,18 +315,22 @@ async def _loop(slug: str) -> None:
                 u.key, topic=u.topic, model=u.model(), system=system, tools=u.tools() + GOAL_TOOLS, execute=execute,
                 text=text, sees_images=await u.sees(), conv_id=f"goal-{slug}-{st['cycle']}", source=u.topic.split(":")[0],
                 max_rounds=40, think=u.think())
-            errors = 0
+            # le modèle n'a pas répondu (Ollama arrêté, saturé, délai dépassé) : c'est une panne, pas un cycle vide
+            model_down = (reply or "").startswith("Erreur du modèle")
+            errors = errors + 1 if model_down else 0
         except asyncio.CancelledError:
             raise
         except Exception as e:
             reply = f"Erreur pendant le cycle : {e}"
+            model_down = False
             errors += 1
         st = load(slug)                                   # l'utilisateur a pu mettre en pause pendant le cycle
         tools_used = agents.last_tools(u.key)
         st.setdefault("history", []).append({"cycle": st.get("cycle"), "summary": (reply or "")[:2000],
                                              "seconds": round(time.time() - t0), "tools": tools_used[:40],
                                              "at": datetime.now().isoformat(timespec="seconds")})
-        idle = idle + 1 if not [t for t in tools_used if t not in u.passive] else 0
+        if not model_down:
+            idle = idle + 1 if not [t for t in tools_used if t not in u.passive] else 0
         if done_box:
             st["status"] = "done"
             st["result"] = done_box["resume"]
@@ -336,7 +340,9 @@ async def _loop(slug: str) -> None:
                                       "say": done_box["resume"][:600]})
         elif errors >= 3:
             st["status"] = "blocked"
-            st["result"] = "Trois cycles de suite en erreur : objectif mis en pause."
+            st["result"] = ("Le modèle n'a pas répondu trois fois de suite (Ollama arrêté ou surchargé) : objectif mis "
+                            "en pause, reprenez-le quand le serveur est disponible." if model_down else
+                            "Trois cycles de suite en erreur : objectif mis en pause.")
         elif idle >= 3:
             st["status"] = "blocked"
             st["result"] = "Trois cycles sans rien produire : l'IA tourne en rond, objectif mis en pause."
@@ -346,7 +352,7 @@ async def _loop(slug: str) -> None:
         save(slug, st)
         _publish(slug)
         if st.get("status") == "running":
-            await asyncio.sleep(2)
+            await asyncio.sleep(60 * errors if errors else 2)   # panne : on laisse le serveur souffler
 
 
 def start(slug: str, goal: str = "") -> dict[str, Any]:

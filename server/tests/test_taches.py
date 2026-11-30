@@ -82,3 +82,20 @@ def test_routes(client, token):
     assert client.post("/api/tasks", headers=H, json={"goal": "court"}).status_code == 400
     assert client.post("/api/agents/stop-all", headers=H).status_code == 200
     assert client.post("/api/approvals/inconnu", headers=H, json={"approve": True}).status_code == 409
+
+
+def test_modele_injoignable_n_est_pas_un_cycle_vide(monkeypatch):
+    """Ollama ne répond pas : la tâche s'arrête avec la bonne explication (pas « l'IA tourne en rond »)."""
+    async def down(*a, **k):
+        raise llm.OllamaError("Ollama injoignable : délai dépassé")
+    monkeypatch.setattr(llm, "chat_stream", down)
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(goalmode.asyncio, "sleep", lambda s: real_sleep(0))
+
+    async def scenario():
+        t = goalmode.new_task("Trouve les horaires du Louvre")
+        await asyncio.wait_for(agents._tasks[goalmode.unit(t["slug"]).key], 10)
+        return t["slug"]
+    st = goalmode.load(asyncio.run(scenario()))
+    assert st["status"] == "blocked" and st["cycle"] == 3
+    assert "n'a pas répondu" in st["result"]
