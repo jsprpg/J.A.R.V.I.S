@@ -409,6 +409,18 @@ Deux IA spécialisées travaillent **sur le serveur**, et vous les regardez fair
 - **Garde-fou** : si l'IA répète la même erreur, elle est priée de changer d'approche au 3e échec, puis la tâche s'arrête au 6e.
 - **Qualité** : un modèle de 12 milliards de paramètres se trompe parfois sur les détails qu'il construit à la main. Les recettes évitent l'essentiel de ces erreurs. Un modèle plus grand, réglé pour l'unité 3D, fait mieux. Le logiciel PC peut toujours piloter le Blender de votre PC : dites « dans mon Blender ».
 
+## 3 quinquies. Agent : tâches de fond
+
+Pour une demande longue ou en plusieurs étapes, Jarvis travaille **seul, en arrière-plan**, et vous prévient à la fin. Exemples : recherche approfondie, comparatif, organisation d'un voyage, tri d'e-mails, veille.
+
+- **Lancer** : « occupe-toi de… en arrière-plan », ou la page **Agent** du panel.
+- **Comment il avance** : il suit le même moteur que le mode objectif du Studio. Il écrit un plan, avance cycle après cycle avec ses outils (web, fichiers, e-mails, agenda, minuteurs, unités de code et de 3D), et note ses trouvailles dans le plan.
+- **Fin de la tâche** : le PC et le téléphone affichent et disent le résultat. Si la tâche est bloquée (trois cycles en erreur, ou sans rien produire), vous êtes prévenu aussi.
+- **Validations** : il n'exécute **jamais** lui-même une action visible par d'autres, comme envoyer un message ou un e-mail, ajouter un événement à l'agenda, piloter la maison, déclencher un webhook ou marquer des e-mails comme lus. L'action est mise en attente, vous êtes prévenu, et vous la **validez** ou la **refusez** dans la page Agent. La tâche reçoit la réponse au cycle suivant.
+- **Journal** : chaque outil utilisé par une IA de fond (tâches, code, 3D) y est noté, avec l'heure et le résultat.
+- **Tout arrêter** : un bouton de la page Agent arrête d'un coup toutes les IA de fond et met en pause leurs objectifs. Par la voix : « arrête toutes les tâches ».
+- **Mode léger** : si un outil manque pour la demande, le modèle charge lui-même la famille d'outils dont il a besoin (outil `tools_more`).
+
 ---
 
 ## 4. Intégrations
