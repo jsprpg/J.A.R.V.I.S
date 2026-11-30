@@ -165,6 +165,11 @@ class Api:
         except (ServerError, OSError) as e:
             return {"ok": False, "message": str(e)}
 
+    def open_link(self, url: str, fallback: str = "") -> dict:
+        """Action « launch » de Jarvis : ouvre un lien d'application (Maps, YouTube Music, Spotify, mailto:…)."""
+        from . import devicectl
+        return {"ok": devicectl.open_link(str(url or ""), str(fallback or ""))}
+
     def open_browser(self, url: str) -> None:
         if _web_url(url):
             webbrowser.open(url)

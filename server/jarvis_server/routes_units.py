@@ -346,10 +346,59 @@ async def code_zip(slug: str, who: str = Auth):
 # ----- unité 3D ------------------------------------------------------------------------------------------------
 @router.get("/api/3d/status")
 async def s3d_status(who: str = Auth):
+    from . import goalmode
     return {"blender": studio3d.find_blender(), "running": studio3d.studio.alive(),
+            "install": studio3d.install_state(), "auto_install": studio3d.cfg().get("auto_install", True),
+            "goal": goalmode.public(goalmode.UNIT_3D), "think": bool(studio3d.cfg().get("think", False)),
             "version": studio3d.studio.version, "busy": agents.busy(studio3d.KEY), "last": studio3d.studio.last,
             "projects": studio3d.projects(), "exports": studio3d.exports(),
             "model": studio3d.cfg().get("model") or config.data["model"], "seq": bus.seq}
+
+
+@router.post("/api/3d/install")
+async def s3d_install(who: str = Auth):
+    import asyncio
+
+    async def go() -> None:
+        try:
+            await studio3d.ensure_blender()
+        except studio3d.Studio3DError:
+            pass
+    asyncio.get_running_loop().create_task(go())
+    return {"ok": True}
+
+
+@router.post("/api/3d/goal")
+async def s3d_goal(body: GoalIn, who: str = Auth):
+    from . import goalmode
+    if not studio3d.available():
+        raise HTTPException(400, "Unité 3D indisponible (Blender absent et installation automatique impossible).")
+    try:
+        return goalmode.start(goalmode.UNIT_3D, body.goal)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@router.post("/api/3d/goal/{action}")
+async def s3d_goal_action(action: str, body: NoteIn | None = None, who: str = Auth):
+    from . import goalmode
+    if action == "pause":
+        return goalmode.pause(goalmode.UNIT_3D)
+    if action == "stop":
+        return goalmode.pause(goalmode.UNIT_3D, final=True)
+    if action == "note":
+        try:
+            return goalmode.note(goalmode.UNIT_3D, (body.text if body else "") or "")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    raise HTTPException(404, "Action inconnue")
+
+
+@router.delete("/api/3d/goal")
+async def s3d_goal_clear(who: str = Auth):
+    from . import goalmode
+    goalmode.clear(goalmode.UNIT_3D)
+    return {"ok": True}
 
 
 @router.post("/api/3d/chat")

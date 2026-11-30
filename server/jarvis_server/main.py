@@ -46,6 +46,9 @@ async def lifespan(app: FastAPI):
     timers_task = asyncio.create_task(timers.loop())
     from .goalmode import resume_on_boot
     goals_task = asyncio.create_task(resume_on_boot())   # objectifs en cours repris
+    from .studio3d import auto_install_on_boot
+    blender_task = asyncio.create_task(auto_install_on_boot())   # Blender installé tout seul s'il manque
+    warm_task = asyncio.create_task(assistant.warm_on_boot())     # modèle chargé et consignes prêtes d'avance
     try:
         updater.on_boot()                 # une mise à jour attendait ce redémarrage
     except Exception as e:                # jamais bloquant
@@ -55,6 +58,7 @@ async def lifespan(app: FastAPI):
     digest_task.cancel()
     files_task.cancel()
     timers_task.cancel()
+    warm_task.cancel()
     from .studio3d import studio as _studio3d
     _studio3d.stop()                      # Blender du serveur arrêté avec Jarvis
     await manager.stop_all()
@@ -231,7 +235,7 @@ async def chat(body: ChatIn, who: str = Auth):
     source = body.source or ("panel" if who == "panel" else "client")
     source = source if source in ("panel", "client", "mobile", "api") else "api"
     try:
-        if body.client_tools and source == "client":
+        if body.client_tools and source in ("client", "mobile"):
             # le logiciel PC exécute certains outils : réponse en plusieurs allers-retours (/api/chat/continue)
             return await clientlink.start(lambda call: assistant.ask(
                 message, source=source, conversation_id=body.conversation_id, files=body.files[:10],
@@ -325,7 +329,8 @@ async def del_memory(mid: str, who: str = Auth):
 # ----- configuration --------------------------------------------------------------------------
 EDITABLE = {"assistant_name", "language", "ollama_url", "model", "system_prompt", "keep_alive",
             "tools_enabled", "history_turns", "options", "stt", "tts", "reports", "think", "public_url",
-            "mail_digest", "files", "updates", "web", "timers", "code", "studio3d"}
+            "mail_digest", "files", "updates", "web", "timers", "code", "studio3d", "fast_intents", "warmup",
+            "fixed_ctx", "light_tools"}
 
 
 @app.get("/api/config")
@@ -340,7 +345,13 @@ async def get_config(who: str = Auth):
 async def put_config(patch: dict[str, Any], who: str = Auth):
     clean = {k: v for k, v in patch.items() if k in EDITABLE}
     old_stt = config.get("stt")
+    old_ctx = llm.base_ctx()
+    old_llm = {k: config.get(k) for k in ("model", "options", "system_prompt", "keep_alive", "think", "light_tools")}
     config.update(clean)
+    if llm.base_ctx() != old_ctx or "fixed_ctx" in clean:
+        llm.reset_contexts()             # nouvelle taille choisie dans le panel : on repart de celle-ci
+    if any(config.get(k) != v for k, v in old_llm.items()):
+        assistant.warm_soon()            # modèle ou consignes changés : nouveau préchauffage
     if "stt" in clean and config.get("stt") != old_stt:
         speech.reset_stt()
     if "mail_digest" in clean:
@@ -423,9 +434,33 @@ async def delete(name: str, who: str = Auth):
     return {"ok": True}
 
 
+@app.get("/api/speed")
+async def speed(who: str = Auth):
+    """Vitesse mesurée du modèle (chargement, lecture du prompt, mots par seconde) et réglages d'accélération."""
+    try:
+        running = await llm.running_models()
+    except llm.OllamaError:
+        running = []
+    return {"stats": llm.speed_summary(), "model": config.data["model"],
+            "loaded": [{"name": m.get("name"), "context": m.get("context_length"),
+                        "gpu": (m.get("size_vram") or 0) > 0, "expires": m.get("expires_at")} for m in running],
+            "fast_intents": config.data.get("fast_intents", True), "warmup": config.data.get("warmup", True),
+            "fixed_ctx": config.data.get("fixed_ctx", True), "keep_alive": config.data.get("keep_alive"),
+            "last_source": llm.last_source()}
+
+
+@app.post("/api/speed/warmup")
+async def speed_warmup(who: str = Auth):
+    try:
+        return await assistant.warmup()
+    except llm.OllamaError as e:
+        raise HTTPException(502, f"Erreur Ollama : {e}")
+
+
 @app.post("/api/models/select")
 async def select(body: ModelIn, who: str = Auth):
     config.set("model", body.name)
+    assistant.warm_soon()
     db.log("models", f"Modèle actif : {body.name}")
     notes = []
     try:

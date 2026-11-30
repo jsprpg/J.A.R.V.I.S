@@ -568,6 +568,7 @@
     applyActions(actions) {
       for (const a of actions || []) {
         if (a.type === 'open') open(a);
+        else if (a.type === 'launch') { if (api()) api().open_link(a.url, a.fallback || ''); if (a.label) window.jarvis.showToast && window.jarvis.showToast('↗ ' + a.label); }
         else if (a.type === 'close') { if (a.which === 'all') closeAll(); else close(active); }
       }
     },

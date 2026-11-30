@@ -644,6 +644,11 @@ update_only() {
     "$INSTALL_DIR/venv/bin/pip" install -q --disable-pip-version-check -r "$INSTALL_DIR/server/requirements-voice.txt" \
       || warn "Mise à jour de la voix incomplète."
   fi
+  # Unité 3D : Blender installé tout seul s'il manque (dans /opt/blender, avec ses bibliothèques système)
+  if [[ "${BLENDER:-}" != "off" && "$(uname -m)" == "x86_64" && ! -x /opt/blender/blender ]]      && ! ls "$DATA_DIR"/blender/blender-*/blender >/dev/null 2>&1; then
+    upd_status running "installation de Blender (unité 3D)"
+    BLENDER=on install_blender || warn "Blender non installé : l'unité 3D le téléchargera elle-même au besoin."
+  fi
   chown -R "$SERVICE_USER:$SERVICE_USER" "$DATA_DIR"
   if [[ $NO_RESTART -eq 0 ]]; then
     upd_status restarting "redémarrage de Jarvis"

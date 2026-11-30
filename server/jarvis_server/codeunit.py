@@ -692,6 +692,9 @@ TOOLS = [
             "projet": {"type": "string", "description": "Nom du projet (existant ou à créer)"},
             "consigne": {"type": "string", "description": "Ce qu'il faut programmer, avec tous les détails donnés"},
             "description": {"type": "string", "description": "Description courte si le projet est nouveau"},
+            "continu": {"type": "boolean", "description": "true = mode objectif : l'IA de code travaille en continu, "
+                                                          "cycle après cycle (plan, code, tests), jusqu'à ce que tout "
+                                                          "soit fait (gros projet)"},
         }, "required": ["projet", "consigne"]}}},
 ]
 TOOL_NAMES = {t["function"]["name"] for t in TOOLS}
@@ -707,7 +710,13 @@ async def call_tool(name: str, args: dict[str, Any], ctx: dict | None = None, so
         if name == "code_task":
             ref = str(args.get("projet") or "").strip() or "nouveau projet"
             p = find_project(ref) or create_project(ref, str(args.get("description") or ""))
-            if not start_agent(p["slug"], str(args.get("consigne") or ""), source=source):
+            if args.get("continu"):
+                from . import goalmode
+                try:
+                    goalmode.start(p["slug"], str(args.get("consigne") or ""))
+                except ValueError as e:
+                    return f"Erreur : {e}"
+            elif not start_agent(p["slug"], str(args.get("consigne") or ""), source=source):
                 return f"L'unité de code travaille déjà sur « {p['name']} » : attends qu'elle ait fini."
             if ctx is not None and source in ("client", "mobile"):
                 ctx.setdefault("actions", []).append({"type": "open", "studio": "code", "project": p["slug"],

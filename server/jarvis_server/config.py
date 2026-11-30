@@ -32,9 +32,15 @@ DEFAULTS: dict[str, Any] = {
     "ollama_url": "http://127.0.0.1:11434",
     "model": "llama3.1:8b",
     "system_prompt": DEFAULT_SYSTEM_PROMPT,
-    "keep_alive": "10m",
+    "keep_alive": "30m",
     "think": None,
     "tools_enabled": True,
+    # vitesse (petites machines) : réponses instantanées sans IA pour les ordres simples, modèle préchauffé au
+    # démarrage, taille de contexte fixe par modèle (un changement de num_ctx fait recharger le modèle)
+    "fast_intents": True,
+    "warmup": True,
+    "fixed_ctx": True,
+    "light_tools": "auto",      # mode léger : auto (modèles hybrides, Llama 3), on, off
     "history_turns": 10,
     "options": {
         "temperature": 0.7,
@@ -86,6 +92,7 @@ DEFAULTS: dict[str, Any] = {
         "enabled": True,
         "model": "",                  # IA 3D dédiée ; vide = modèle de Jarvis
         "blender_path": "",           # vide = détection (/opt/blender, Program Files, PATH)
+        "auto_install": True,         # Blender absent : téléchargé tout seul (data/blender)
         "preview_engine": "workbench",  # aperçu en direct : workbench (rapide) ; repli automatique sur cycles
         "allow_python": False,        # scripts bpy écrits par l'IA (bac à sable limité)
         "max_rounds": 30,

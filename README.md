@@ -106,6 +106,23 @@ Il figure aussi dans la liste GPU, pour une carte de 24 Go.
 - **Forcer une liste** : `install.sh --cpu` ou `--gpu`, ou `JARVIS_PROFILE=cpu` sous Windows.
 - **Conseils** : de la RAM rapide (DDR5, plusieurs canaux) compte plus que le nombre de cœurs. Gardez une fenêtre de contexte de 8 192 tokens. La reconnaissance vocale Whisper `small` ou `base` tourne bien sur CPU.
 
+### Jarvis plus rapide sur les petites machines
+
+Avant d'écrire le premier mot, le modèle relit ses consignes et la liste de ses outils, soit environ 3 000 tokens. Sur un petit processeur, cette relecture prend 20 à 60 secondes. Jarvis s'organise pour ne pas la refaire à chaque question. Tout est actif par défaut et se règle dans *Modèles IA > Vitesse*, qui affiche aussi les temps mesurés.
+
+| Accélération | Ce qu'elle évite |
+|---|---|
+| **Réponses instantanées** | L'heure, la date, pause, morceau suivant, volume, minuteur (« minuteur de 10 minutes »), « ouvre l'application… », itinéraire et « mets … sur YouTube Music » répondent tout de suite, sans l'IA. Une phrase plus complexe part à l'IA comme avant |
+| **Préchauffage** | Au démarrage, le modèle est chargé et ses consignes sont préparées d'avance : la première question ne paie pas ce temps |
+| **Consignes stables** | L'heure et les consignes ponctuelles sont placées à la fin du message. Le début du prompt reste identique d'une question à l'autre et Ollama réutilise ce qu'il a déjà calculé |
+| **Conversation prolongée** | Chaque question prolonge exactement la précédente, outils compris : seule la nouvelle question est lue |
+| **Taille de contexte fixe** | Changer `num_ctx` d'un appel à l'autre forçait Ollama à recharger le modèle (20 s sur GPU, bien plus sur CPU). Chaque modèle garde maintenant une seule taille |
+| **Mode léger** | Seuls les outils utiles à la demande sont envoyés : une question simple tient en 1 300 tokens au lieu de 3 100. Il s'active automatiquement pour les modèles hybrides (granite4-h, qwen3.5, qwen3-next) et Llama 3, qui ne peuvent pas réutiliser la liste complète |
+
+Mesure sur un processeur limité à 4 cœurs avec `qwen3.5:4b`, pour une conversation de 6 questions : **356 s avant, 95 s maintenant**. « Quelle heure est-il ? » est passé de 77 s à 0,01 s. Sur carte graphique, avec `gemma4:12b`, une question suivante lit ses consignes en 0,4 s au lieu de 3,5 s.
+
+La *fenêtre de contexte* ne doit pas être agrandie « au cas où ». Selon la machine, passer de 8 192 à 16 384 tokens peut rendre la lecture trois fois plus lente.
+
 ### Mettre Jarvis sur un serveur, pas à pas
 
 1. **Choisir la machine.** Un PC ou un mini-PC allumé en permanence, un serveur maison, ou un VPS. Linux (Ubuntu / Debian) est recommandé. Le modèle tourne sur cette machine :
@@ -305,6 +322,24 @@ mobile\build.ps1 -Install   # puis installation sur le téléphone branché en U
 - **Clé de signature** : elle est créée au premier build dans `%USERPROFILE%\.jarvis\android\` et n'est jamais dans le dépôt. **Sauvegardez ce dossier** : sans cette clé, Android refusera d'installer une nouvelle version par-dessus l'ancienne. Il faudrait alors désinstaller l'application.
 - **Livraison** : l'APK est commitée avec le serveur. Chaque serveur la reçoit donc avec ses mises à jour (bouton du panel ou `sudo jarvis update`).
 
+### Piloter les autres applications (téléphone et PC)
+
+Depuis l'application Android ou depuis `Jarvis.exe`, Jarvis agit avec les applications de l'appareil :
+
+| Demande | Ce qui se passe |
+|---|---|
+| « Itinéraire à pied vers la tour Eiffel », « emmène-moi à la gare avec Waze » | Google Maps ou Waze s'ouvre sur l'itinéraire (voiture, à pied, vélo, transports) |
+| « Mets *Get Lucky* sur YouTube Music », « cherche Daft Punk sur Spotify » | YouTube Music lance le morceau. Spotify et Deezer ouvrent la recherche |
+| « Ouvre WhatsApp », « ouvre la calculatrice », « ouvre les paramètres » | L'application installée est retrouvée par son nom, puis ouverte |
+| « Pause », « morceau suivant », « monte le son de 3 crans », « coupe le son » | Commande la lecture en cours, quelle que soit l'appli (touches multimédia) |
+| « Appelle le 06 12 34 56 78 », « écris à Paul sur WhatsApp que j'arrive » | Le numéroteur ou la conversation s'ouvre, **pré-rempli** |
+
+**Appels et messages** : Jarvis ne les envoie jamais lui-même. Il prépare l'appel, le SMS, le message WhatsApp ou l'e-mail, puis **c'est vous qui appuyez sur Appeler ou Envoyer**.
+
+- Le panel web n'a pas accès aux applications de l'appareil : ces commandes passent par l'application Android ou par le logiciel PC.
+- Sur PC, les applications sont celles du menu Démarrer. Les liens (Maps, YouTube Music…) s'ouvrent dans l'application associée, sinon dans le navigateur.
+- Sur Android, l'application doit être à jour (version 1.2.0 ou plus) pour ouvrir les autres applications.
+
 ---
 
 ## 3 ter. Minuteurs programmables
@@ -357,8 +392,21 @@ Deux IA spécialisées travaillent **sur le serveur**, et vous les regardez fair
 - **Blender sans écran** : Blender tourne *sur le serveur*. Le PC et le téléphone n'affichent que le résultat, sans rien calculer.
 - **Affichage en direct** : après chaque modification, le Studio montre un **aperçu** (rendu Workbench, rapide, sans carte graphique) et une **vue 3D orientable** (souris : tourner, zoomer). L'activité de l'IA s'affiche aussi.
 - **Projets et exports** : les projets `.blend`, les rendus et les exports (glb, stl, obj, fbx…) sont rangés dans `data/studio3d/`, et téléchargeables depuis le Studio. Les boutons *Nouvelle scène*, *Ouvrir*, *Enregistrer* et *Arrêter Blender* (qui libère la mémoire) agissent directement.
-- **Installer Blender sur un serveur Linux** : l'installeur le propose (`--blender on`). Sur un serveur déjà installé : `sudo bash /opt/jarvis/install.sh --blender-only`, puis `sudo jarvis restart`. La dernière version officielle est téléchargée dans `/opt/blender`, pour x86_64 uniquement. Sous Windows, un Blender installé normalement est détecté, ou bien on indique son chemin dans le panel.
-- **Qualité** : un modèle de 12 milliards de paramètres construit des formes simples mais se trompe parfois sur les détails, par exemple un nez placé à l'intérieur de la tête. Corrigez-le en lui parlant, ou choisissez un modèle plus grand pour l'unité 3D. Le logiciel PC peut toujours piloter le Blender de votre PC : dites « dans mon Blender ».
+- **Blender s'installe tout seul** : s'il manque, la dernière version officielle est installée automatiquement.
+  - **Mise à jour du serveur Linux** : `sudo jarvis update` ou le bouton du panel l'installe dans `/opt/blender`, avec ses bibliothèques système.
+  - **Sinon** (Windows, ou serveur sans mise à jour en administrateur) : le serveur le télécharge lui-même dans `data/blender`, 30 s après le démarrage ou à la première demande. La progression s'affiche dans le Studio.
+  - **Limites** : processeur x86_64 uniquement, environ 350 Mo à télécharger. On peut désactiver cette installation dans *Paramètres > Unités Code & 3D*.
+  - **Installation manuelle** : `sudo bash /opt/jarvis/install.sh --blender-only`.
+- **Skills de l'IA 3D** : pour de beaux modèles même avec un petit modèle de langage, elle dispose de deux aides.
+  - **Recettes** (`blender_recipe`) : des objets courants construits d'un coup, aux bonnes proportions, avec des pièces bien placées et nommées. Elle les personnalise (tailles, couleurs, position, orientation) puis les retouche. Recettes disponibles : table, chaise, maison, arbre (feuillu ou sapin), bonhomme de neige, voiture, personnage, lampe, tasse, fusée, robot, lit, bibliothèque, sol, éclairage de studio.
+  - **Fiches de savoir-faire** (`skill_read`), dans `server/jarvis_server/skills3d/` : méthode, proportions réelles, repères et rotations, couleurs et matériaux, personnages, bâtiments, véhicules, nature. L'IA les lit avant de construire. Vous pouvez en ajouter : un fichier Markdown avec `titre` et `description` en en-tête suffit.
+- **Mode objectif 3D** (onglet *Objectif* de la colonne IA 3D) : l'IA 3D travaille en continu, par cycles.
+  - **Un cycle** : lecture des fiches, plan pièce par pièce, construction avec les recettes, vérification sur l'aperçu, corrections.
+  - **Fin** : jusqu'à une scène aboutie, avec les mêmes commandes que pour le code (pause, remarques, arrêt).
+  - **Par la voix** : « en continu » ou « en mode objectif » le lance aussi depuis Jarvis.
+  - **Exemple testé** : une scène d'hiver (maison, sapins, bonhomme de neige, voiture, éclairage) construite en 3 cycles.
+- **Garde-fou** : si l'IA répète la même erreur, elle est priée de changer d'approche au 3e échec, puis la tâche s'arrête au 6e.
+- **Qualité** : un modèle de 12 milliards de paramètres se trompe parfois sur les détails qu'il construit à la main. Les recettes évitent l'essentiel de ces erreurs. Un modèle plus grand, réglé pour l'unité 3D, fait mieux. Le logiciel PC peut toujours piloter le Blender de votre PC : dites « dans mon Blender ».
 
 ---
 

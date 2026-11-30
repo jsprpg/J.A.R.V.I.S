@@ -90,6 +90,7 @@ window.jarvis = {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.add('hidden'), 7000);
   },
+  showToast(text) { jarvis.showError(text); },
 };
 
 const api = () => window.pywebview && window.pywebview.api;

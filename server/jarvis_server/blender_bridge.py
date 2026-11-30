@@ -42,6 +42,12 @@ COLORS = {
     "pierre": "#9a9389", "stone": "#9a9389", "verre": "#cfe8ff", "glass": "#cfe8ff", "herbe": "#4c9a2a",
     "grass": "#4c9a2a", "sable": "#e2c98f", "sand": "#e2c98f", "bleu ciel": "#87ceeb", "bleu marine": "#1e3a5f",
     "vert foncé": "#1f5f3a", "gris foncé": "#3d4148", "gris clair": "#c9ccd1", "crème": "#f3ead3",
+    "bleu foncé": "#1e3a8a", "bleu clair": "#93c5fd", "rouge foncé": "#8b1a1a", "bordeaux": "#6d1a2a",
+    "vert clair": "#86c96a", "vert pomme": "#7cc242", "jaune pâle": "#f7e7a1", "rose pâle": "#f9c6d3",
+    "marron foncé": "#4a2c17", "marron clair": "#a0785a", "neige": "#f5f8fb", "glace": "#d6eef8",
+    "kaki": "#8a8a4a", "olive": "#6b8e23", "corail": "#ff7f50", "saumon": "#fa8072", "lavande": "#b9a6e3",
+    "anthracite": "#2b2d31", "ivoire": "#fffbe8", "peau": "#e8b98a", "terre": "#7a5230", "eau": "#2f7fb5",
+    "chrome": "#d7dbe0", "bronze": "#b0803e", "cuivre": "#b87333", "acier": "#9aa3ad",
 }
 TYPE_FR = {"MESH": "maillage", "CURVE": "courbe", "FONT": "texte", "LIGHT": "lumière", "CAMERA": "caméra",
            "EMPTY": "vide", "SURFACE": "surface", "META": "metaball", "GPENCIL": "crayon", "GREASEPENCIL": "crayon"}
@@ -76,7 +82,7 @@ def _hex_rgba(value, alpha=1.0):
         if max(c) > 1:
             c = [x / 255 for x in c]
         return (*_lin(c), alpha)
-    s = str(value).strip().lower()
+    s = str(value).strip().lower().replace("_", " ")
     s = COLORS.get(s, s)
     if s.startswith("#"):
         s = s[1:]

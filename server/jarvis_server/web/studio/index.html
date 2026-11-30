@@ -68,7 +68,7 @@
     </section>
 
     <aside class="chat-col">
-      <div class="chat-tabs"><button data-tab="chat" class="on">Discussion</button><button data-tab="goal">Objectif <span id="goal-badge"></span></button>
+      <div class="chat-tabs"><button data-tab="chat" class="on">Discussion</button><button data-tab="goal">Objectif <span id="goal-badge" class="goal-badge"></span></button>
         <span class="spacer"></span><label class="small muted chk" title="Réflexion du modèle affichée en direct (plus lent)"><input type="checkbox" id="think-toggle"> réflexion</label></div>
       <div class="chat" id="code-chat"></div>
       <div class="goal hidden" id="goal-panel"></div>
@@ -105,7 +105,12 @@
       <details class="outline"><summary>Contenu de la scène</summary><pre id="s3d-scene" class="small"></pre></details>
     </section>
 
-    <aside class="chat" id="s3d-chat"></aside>
+    <aside class="chat-col">
+      <div class="chat-tabs"><button data-tab="chat" class="on">Discussion</button><button data-tab="goal">Objectif <span id="s3d-goal-badge" class="goal-badge"></span></button>
+        <span class="spacer"></span><label class="small muted chk" title="Réflexion du modèle affichée en direct (plus lent)"><input type="checkbox" id="s3d-think-toggle"> réflexion</label></div>
+      <div class="chat" id="s3d-chat"></div>
+      <div class="goal hidden" id="s3d-goal-panel"></div>
+    </aside>
   </main>
 
   <div class="toast hidden" id="toast"></div>

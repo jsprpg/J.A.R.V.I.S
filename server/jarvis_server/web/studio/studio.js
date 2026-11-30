@@ -367,56 +367,70 @@ const codeChat = makeChat($('#code-chat'), {
   history: () => (code.slug ? api(`/api/code/${code.slug}/history`) : Promise.resolve([])),
 });
 
-// ---- onglets Discussion / Objectif, réflexion visible
-$$('.chat-tabs button').forEach((b) => (b.onclick = () => {
-  $$('.chat-tabs button').forEach((x) => x.classList.toggle('on', x === b));
-  $('#code-chat').classList.toggle('hidden', b.dataset.tab !== 'chat');
-  $('#goal-panel').classList.toggle('hidden', b.dataset.tab !== 'goal');
-}));
-api('/api/config').then((c) => { $('#think-toggle').checked = (c.code || {}).think !== false; }).catch(() => {});
-$('#think-toggle').onchange = (e) => guard(async () => {
-  await api('/api/config', { method: 'PUT', json: { code: { think: e.target.checked } } });
-  toast(e.target.checked ? 'Réflexion activée : vous la verrez s’écrire (étapes plus lentes).' : 'Réflexion coupée : étapes plus rapides.');
-});
-
-// ---- mode objectif : l'IA travaille en continu, cycle après cycle
-code.goal = { active: false };
-function renderGoal(g) {
-  code.goal = g || { active: false };
-  const box = $('#goal-panel');
-  const st = g.status;
-  $('#goal-badge').textContent = g.active ? (st === 'running' ? `cycle ${g.cycle}` : { done: 'atteint', paused: 'pause', blocked: 'bloqué', stopped: 'arrêté' }[st] || '') : '';
-  codeChat.onBusySend = g.active && st === 'running' ? async (text) => { await api(`/api/code/${code.slug}/goal/note`, { json: { text } }); toast('Remarque transmise : l’IA en tiendra compte au prochain cycle.'); } : null;
-  if (!g.active) {
-    box.innerHTML = `<p class="small muted">Donnez un objectif : l’IA travaille en continu, par cycles (plan → code → tests dans l’environnement clos → vérification), jusqu’à l’atteindre. Elle tient un plan dans le projet et repart de cette base à chaque cycle. Vous pouvez la mettre en pause, l’arrêter, ou lui envoyer des remarques à tout moment.</p>
-      <textarea id="goal-text" placeholder="Ex. : une application web de liste de tâches en Flask, avec ajout, suppression, cases à cocher, sauvegarde SQLite et tests pytest. L'interface doit être propre sur mobile."></textarea>
-      <button class="btn primary" id="goal-go">▶ Lancer l’objectif</button>`;
-    $('#goal-go').onclick = () => guard(async () => {
-      const goal = $('#goal-text').value.trim();
-      if (!goal) return toast('Décrivez l’objectif.');
-      if (code.dirty) await saveNow();
-      renderGoal(await api(`/api/code/${code.slug}/goal`, { json: { goal } }));
-      codeChat.setBusy(true);
-      $('.chat-tabs button[data-tab="chat"]').click();
-    });
-    return;
-  }
-  const label = { running: `en cours — cycle ${g.cycle}`, paused: 'en pause', done: 'objectif atteint ✓', blocked: 'bloqué', stopped: 'arrêté' }[st] || st;
-  box.innerHTML = `<div class="g-status"><span class="g-pill ${esc(st)}">${esc(label)}</span><span class="spacer"></span>
-      ${st === 'running' ? '<button class="btn" id="g-pause">⏸ Pause</button>' : st !== 'done' ? '<button class="btn primary" id="g-resume">▶ Reprendre</button>' : ''}
-      ${st !== 'done' && st !== 'stopped' ? '<button class="btn danger" id="g-stop">■ Arrêter</button>' : ''}<button class="ib" id="g-clear" title="Effacer l’objectif">🗑</button></div>
-    <div><h4>Objectif</h4><div class="small">${esc(g.goal)}</div></div>
-    <div class="row gap"><input id="g-note" placeholder="Remarque pour le prochain cycle…" style="flex:1"><button class="btn" id="g-note-go">Envoyer</button></div>
-    ${g.notes && g.notes.length ? `<div class="small muted">En attente : ${g.notes.map(esc).join(' · ')}</div>` : ''}
-    <div><h4>Plan de l’IA</h4><pre class="plan">${esc(g.plan || '(le plan sera écrit au premier cycle)')}</pre></div>
-    <div><h4>Cycles</h4>${(g.history || []).slice().reverse().map((h) => `<div class="cycle"><b>Cycle ${h.cycle}</b> · ${Math.round((h.seconds || 0) / 60)} min\n${esc(h.summary)}</div>`).join('') || '<div class="small muted">Aucun cycle terminé.</div>'}</div>`;
-  const act = (path) => guard(async () => renderGoal(await api(`/api/code/${code.slug}/goal${path}`, { json: {} })));
-  $('#g-pause') && ($('#g-pause').onclick = () => act('/pause'));
-  $('#g-stop') && ($('#g-stop').onclick = () => confirm('Arrêter l’objectif ? (il pourra être repris)') && act('/stop'));
-  $('#g-resume') && ($('#g-resume').onclick = () => act(''));
-  $('#g-clear').onclick = () => guard(async () => { if (confirm('Effacer cet objectif et son historique ? (le plan reste dans .jarvis/plan.md)')) { await api(`/api/code/${code.slug}/goal`, { method: 'DELETE' }); renderGoal({ active: false }); } });
-  $('#g-note-go').onclick = () => guard(async () => { const t = $('#g-note').value.trim(); if (t) { renderGoal(await api(`/api/code/${code.slug}/goal/note`, { json: { text: t } })); toast('Remarque transmise.'); } });
+// ---- colonnes IA : onglets Discussion / Objectif et réflexion visible (communs au code et à la 3D)
+function setupColumn(col, { chatEl, goalEl, thinkEl, thinkKey, thinkDefault }) {
+  $$('.chat-tabs button', col).forEach((b) => (b.onclick = () => {
+    $$('.chat-tabs button', col).forEach((x) => x.classList.toggle('on', x === b));
+    chatEl.classList.toggle('hidden', b.dataset.tab !== 'chat');
+    goalEl.classList.toggle('hidden', b.dataset.tab !== 'goal');
+  }));
+  api('/api/config').then((c) => { const v = (c[thinkKey] || {}).think; thinkEl.checked = v === undefined ? thinkDefault : !!v; }).catch(() => {});
+  thinkEl.onchange = (e) => guard(async () => {
+    await api('/api/config', { method: 'PUT', json: { [thinkKey]: { think: e.target.checked } } });
+    toast(e.target.checked ? 'Réflexion activée : vous la verrez s’écrire (étapes plus lentes).' : 'Réflexion coupée : étapes plus rapides.');
+  });
 }
+
+// ---- mode objectif : l'IA travaille en continu, cycle après cycle (panneau commun aux deux unités)
+function makeGoalPanel({ box, badge, col, base, chat, intro, placeholder, planNote, beforeStart }) {
+  const render = (g) => {
+    g = g || { active: false };
+    const st = g.status;
+    badge.textContent = g.active ? (st === 'running' ? `cycle ${g.cycle}` : { done: 'atteint', paused: 'pause', blocked: 'bloqué', stopped: 'arrêté' }[st] || '') : '';
+    chat.onBusySend = g.active && st === 'running' ? async (text) => { await api(`${base()}/goal/note`, { json: { text } }); toast('Remarque transmise : l’IA en tiendra compte au prochain cycle.'); } : null;
+    if (!g.active) {
+      box.innerHTML = `<p class="small muted">${intro}</p><textarea data-g="text" placeholder="${esc(placeholder)}"></textarea>
+        <button class="btn primary" data-g="go">▶ Lancer l’objectif</button>`;
+      $('[data-g="go"]', box).onclick = () => guard(async () => {
+        const goal = $('[data-g="text"]', box).value.trim();
+        if (!goal) return toast('Décrivez l’objectif.');
+        if (beforeStart) await beforeStart();
+        render(await api(`${base()}/goal`, { json: { goal } }));
+        chat.setBusy(true);
+        $('.chat-tabs button[data-tab="chat"]', col).click();
+      });
+      return;
+    }
+    const label = { running: `en cours — cycle ${g.cycle}`, paused: 'en pause', done: 'objectif atteint ✓', blocked: 'bloqué', stopped: 'arrêté' }[st] || st;
+    box.innerHTML = `<div class="g-status"><span class="g-pill ${esc(st)}">${esc(label)}</span><span class="spacer"></span>
+        ${st === 'running' ? '<button class="btn" data-g="pause">⏸ Pause</button>' : st !== 'done' ? '<button class="btn primary" data-g="resume">▶ Reprendre</button>' : ''}
+        ${st !== 'done' && st !== 'stopped' ? '<button class="btn danger" data-g="stop">■ Arrêter</button>' : ''}<button class="ib" data-g="clear" title="Effacer l’objectif">🗑</button></div>
+      <div><h4>Objectif</h4><div class="small">${esc(g.goal)}</div></div>
+      ${g.result && st !== 'running' ? `<div class="small ${st === 'done' ? '' : 'muted'}">${esc(g.result)}</div>` : ''}
+      <div class="row gap"><input data-g="note" placeholder="Remarque pour le prochain cycle…" style="flex:1"><button class="btn" data-g="note-go">Envoyer</button></div>
+      ${g.notes && g.notes.length ? `<div class="small muted">En attente : ${g.notes.map(esc).join(' · ')}</div>` : ''}
+      <div><h4>Plan de l’IA</h4><pre class="plan">${esc(g.plan || '(le plan sera écrit au premier cycle)')}</pre></div>
+      <div><h4>Cycles</h4>${(g.history || []).slice().reverse().map((h) => `<div class="cycle"><b>Cycle ${h.cycle}</b> · ${Math.round((h.seconds || 0) / 60)} min\n${esc(h.summary)}</div>`).join('') || '<div class="small muted">Aucun cycle terminé.</div>'}</div>`;
+    const act = (path) => guard(async () => render(await api(`${base()}/goal${path}`, { json: {} })));
+    const on = (k, fn) => { const el = $(`[data-g="${k}"]`, box); if (el) el.onclick = fn; };
+    on('pause', () => act('/pause'));
+    on('stop', () => confirm('Arrêter l’objectif ? (il pourra être repris)') && act('/stop'));
+    on('resume', () => act(''));
+    on('clear', () => guard(async () => { if (confirm(`Effacer cet objectif et son historique ? ${planNote}`)) { await api(`${base()}/goal`, { method: 'DELETE' }); render({ active: false }); } }));
+    on('note-go', () => guard(async () => { const t = $('[data-g="note"]', box).value.trim(); if (t) { render(await api(`${base()}/goal/note`, { json: { text: t } })); toast('Remarque transmise.'); } }));
+  };
+  return render;
+}
+
+const codeCol = $('#unit-code .chat-col');
+setupColumn(codeCol, { chatEl: $('#code-chat'), goalEl: $('#goal-panel'), thinkEl: $('#think-toggle'), thinkKey: 'code', thinkDefault: true });
+code.goal = { active: false };
+const renderGoal = makeGoalPanel({
+  box: $('#goal-panel'), badge: $('#goal-badge'), col: codeCol, chat: codeChat, base: () => `/api/code/${code.slug}`,
+  intro: 'Donnez un objectif : l’IA travaille en continu, par cycles (plan → code → tests dans l’environnement clos → vérification), jusqu’à l’atteindre. Elle tient un plan dans le projet et repart de cette base à chaque cycle. Vous pouvez la mettre en pause, l’arrêter, ou lui envoyer des remarques à tout moment.',
+  placeholder: "Ex. : une application web de liste de tâches en Flask, avec ajout, suppression, cases à cocher, sauvegarde SQLite et tests pytest. L'interface doit être propre sur mobile.",
+  planNote: '(le plan reste dans .jarvis/plan.md)', beforeStart: async () => { if (code.dirty) await saveNow(); },
+});
 
 // ---- environnement Linux clos (conteneur) et graphe du projet
 function renderSandbox(sb) {
@@ -503,19 +517,41 @@ const s3dChat = makeChat($('#s3d-chat'), {
   stop: () => api('/api/3d/chat/stop', { json: {} }),
   history: () => api('/api/3d/history'),
 });
-async function load3d() {
+const s3dCol = $('#unit-3d .chat-col');
+setupColumn(s3dCol, { chatEl: $('#s3d-chat'), goalEl: $('#s3d-goal-panel'), thinkEl: $('#s3d-think-toggle'), thinkKey: 'studio3d', thinkDefault: false });
+const renderGoal3d = makeGoalPanel({
+  box: $('#s3d-goal-panel'), badge: $('#s3d-goal-badge'), col: s3dCol, chat: s3dChat, base: () => '/api/3d',
+  intro: 'Donnez un objectif : l’IA 3D travaille en continu, par cycles (fiches de savoir-faire → plan pièce par pièce → construction avec les recettes → vérification sur l’aperçu → corrections), jusqu’à un résultat abouti. Vous pouvez la mettre en pause, l’arrêter, ou lui envoyer des remarques à tout moment.',
+  placeholder: 'Ex. : un petit village enneigé : trois maisons aux toits rouges, des sapins, un bonhomme de neige, une voiture garée, un sol blanc et un bel éclairage.',
+  planNote: '',
+});
+function renderInstall(st) {
+  if (!st || st.state === 'idle' || st.state === 'ready') return false;
+  const pct = Math.round((st.progress || 0) * 100);
+  $('#s3d-status').innerHTML = st.state === 'error'
+    ? `<span style="color:#fca5a5">Installation de Blender impossible :</span><br><span class="muted">${esc(st.error)}</span><br><button class="btn" id="s3d-install">Réessayer</button>`
+    : `Installation automatique de Blender ${esc(st.version || '')}… ${st.state === 'extracting' ? 'décompression' : pct + ' %'}<div class="install-bar"><div style="width:${st.state === 'extracting' ? 100 : pct}%"></div></div>`;
+  $('#s3d-install') && ($('#s3d-install').onclick = () => guard(() => api('/api/3d/install', { json: {} })));
+  return true;
+}
+async function load3d(full = true) {
   const r = await api('/api/3d/status');
   $('#bar-model').textContent = 'IA 3D : ' + r.model;
-  $('#s3d-status').innerHTML = r.blender
-    ? `${r.running ? '<span style="color:#86efac">● en marche</span> ' + esc(r.version) : '○ arrêté (démarre à la première demande)'}<br><span class="muted">${esc(r.blender)}</span>`
-    : '<span style="color:#fca5a5">Blender n’est pas installé sur le serveur.</span><br><span class="muted">Linux : relancez l’installeur et choisissez « Installer Blender ». Sinon indiquez son chemin dans le panel (Paramètres).</span>';
+  if (!renderInstall(r.install)) {
+    $('#s3d-status').innerHTML = r.blender
+      ? `${r.running ? '<span style="color:#86efac">● en marche</span> ' + esc(r.version) : '○ arrêté (démarre à la première demande)'}<br><span class="muted">${esc(r.blender)}</span>`
+      : r.auto_install ? 'Blender n’est pas encore installé : il s’installe tout seul (dernière version officielle, ~350 Mo).<br><button class="btn" id="s3d-install">Installer maintenant</button>'
+        : '<span style="color:#fca5a5">Blender n’est pas installé sur le serveur.</span>';
+    $('#s3d-install') && ($('#s3d-install').onclick = () => guard(async () => { await api('/api/3d/install', { json: {} }); renderInstall({ state: 'downloading', progress: 0 }); }));
+  }
+  renderGoal3d(r.goal);
   $('#s3d-projects').innerHTML = r.projects.map((p) => `<div class="item"><span title="${esc(p.modified)}">${esc(p.name)}</span><button class="ib" data-open="${esc(p.name)}">Ouvrir</button></div>`).join('') || '<div class="muted small">Aucun projet enregistré.</div>';
   $$('[data-open]').forEach((b) => (b.onclick = () => guard(async () => { await api('/api/3d/file', { json: { action: 'open', name: b.dataset.open } }); $('#s3d-save-name').value = b.dataset.open; load3d(); })));
   $('#s3d-exports').innerHTML = r.exports.map((x) => `<div class="item"><span>${esc(x.name)}</span><button class="ib" data-dl="${esc(x.url)}" data-name="${esc(x.name)}">⤓</button></div>`).join('') || '<div class="muted small">Rien pour l’instant.</div>';
   $$('[data-dl]').forEach((b) => (b.onclick = () => guard(async () => { const u = await blobUrl(b.dataset.dl); const a = document.createElement('a'); a.href = u; a.download = b.dataset.name; a.click(); })));
   s3dChat.setBusy(r.busy);
-  if (r.last && r.last.n) showFrame(r.last);
-  await s3dChat.reload();
+  if (full && r.last && r.last.n) showFrame(r.last);
+  if (full) await s3dChat.reload();
 }
 async function showFrame(ev) {
   $('#s3d-frame').textContent = ev.n ? `aperçu n° ${ev.n}` : '';
@@ -549,14 +585,17 @@ function on3dEvent(ev) {
   if (ev.topic !== '3d') return;
   if (ev.type === 'agent') {
     s3dChat.event(ev);
-    $('#s3d-ai').classList.toggle('hidden', !(ev.state === 'start' || ev.state === 'tool' || ev.state === 'result' || ev.state === 'say'));
+    $('#s3d-ai').classList.toggle('hidden', ev.state === 'done' || ev.state === 'stopped');
     if (ev.state === 'tool') $('#s3d-activity').textContent = '→ ' + ev.name.replace('blender_', '') + (ev.args ? ' : ' + ev.args : '');
-    if (ev.state === 'done' || ev.state === 'stopped') { $('#s3d-activity').textContent = ''; load3d().catch(() => {}); }
+    if (ev.state === 'done' || ev.state === 'stopped') { $('#s3d-activity').textContent = ''; load3d(false).catch(() => {}); }
     return;
   }
+  if (ev.type === 'goal') { renderGoal3d(ev); return; }
+  if (ev.type === 'install') { if (ev.state === 'ready' || ev.state === 'error') load3d(false).catch(() => {}); else renderInstall({ ...ev, progress: (ev.progress || 0) / 100 }); return; }
+  if (ev.type === 'skill') { s3dChat.add('act', `📘 fiche de savoir-faire lue : ${ev.name}`); return; }
   if (ev.type === 'frame') showFrame(ev);
   if (ev.type === 'render') { toast('Rendu terminé : visible dans « Rendus et exports ».'); blobUrl(ev.image).then((u) => { $('#s3d-img').src = u; }).catch(() => {}); }
-  if (ev.type === 'export' || ev.type === 'status') load3d().catch(() => {});
+  if (ev.type === 'export' || ev.type === 'status') load3d(false).catch(() => {});
 }
 
 // ================================================================= démarrage

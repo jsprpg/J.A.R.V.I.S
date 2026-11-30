@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import re
+import time
 from typing import Any, AsyncIterator
 
 import httpx
 
-from .config import config
+from .config import DATA_DIR, config
 
 # Catalogue proposé dans le configurateur (installeur + panel)
 MODEL_CATALOG = [
@@ -99,6 +101,176 @@ class OllamaError(RuntimeError):
     pass
 
 
+# ----- vitesse ------------------------------------------------------------------------------------
+# Ollama RECHARGE le modèle dès que la taille de contexte (num_ctx) change d'un appel à l'autre : 20 s sur une
+# carte graphique, plusieurs minutes sur un petit processeur. On garde donc UNE taille par modèle : la plus grande
+# déjà demandée (mémorisée sur disque pour démarrer directement à la bonne taille).
+STATE_PATH = DATA_DIR / "llm_state.json"
+_state: dict[str, Any] = {}
+STATS: dict[str, list[dict]] = {}          # dernières mesures par modèle (panel : onglet Vitesse)
+
+
+def _st() -> dict[str, Any]:
+    if not _state:
+        try:
+            _state.update(json.loads(STATE_PATH.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+        _state.setdefault("ctx", {})
+    return _state
+
+
+def _save_state() -> None:
+    try:
+        STATE_PATH.write_text(json.dumps(_state, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def base_ctx() -> int:
+    return int(config.data.get("options", {}).get("num_ctx", 8192) or 8192)
+
+
+def chat_ctx() -> int:
+    """Contexte des conversations : la valeur du panel, la même du début à la fin (préchauffage compris).
+    Mesuré : passer de 8 192 à 16 384 « au cas où » peut rendre la lecture du prompt 3 fois plus lente (carte AMD,
+    cache non quantifié) ; on n'agrandit donc pas tout seul. La recherche web s'adapte à la place disponible."""
+    return base_ctx()
+
+
+def context_for(model: str, requested: int | None = None) -> int:
+    """Taille de contexte à envoyer : jamais plus petite que celle déjà utilisée pour ce modèle (pas de
+    rechargement), ni que celle du panel."""
+    if not config.data.get("fixed_ctx", True):
+        return int(requested or base_ctx())
+    want = max(int(requested or 0), base_ctx())
+    cur = int(_st()["ctx"].get(model) or 0)
+    if want > cur:
+        _state["ctx"][model] = want
+        _save_state()
+        return want
+    return cur
+
+
+def reset_contexts() -> None:
+    """Taille de contexte changée dans le panel : on repart de cette valeur (un rechargement, une seule fois)."""
+    _st()["ctx"] = {}
+    _save_state()
+
+
+def remember_source(source: str, client_tools: list[dict] | None = None) -> None:
+    """Dernière interface utilisée (et outils annoncés par son appareil) : c'est son début de prompt que l'on
+    préchauffe au démarrage."""
+    st = _st()
+    changed = source and st.get("last_source") != source
+    if changed:
+        st["last_source"] = source
+    if client_tools is not None and st.setdefault("client_tools", {}).get(source) != client_tools:
+        st["client_tools"][source] = client_tools
+        changed = True
+    if changed:
+        _save_state()
+
+
+def last_source() -> str | None:
+    return _st().get("last_source")
+
+
+def last_client_tools(source: str) -> list[dict]:
+    return (_st().get("client_tools") or {}).get(source) or []
+
+
+def _record(model: str, res: dict, kind: str) -> None:
+    ms = lambda k: round((res.get(k) or 0) / 1e6)        # noqa: E731
+    item = {"ts": time.time(), "kind": kind, "load_ms": ms("load_duration"),
+            "prompt_tokens": res.get("prompt_eval_count") or 0, "prompt_ms": ms("prompt_eval_duration"),
+            "gen_tokens": res.get("eval_count") or 0, "gen_ms": ms("eval_duration"), "total_ms": ms("total_duration")}
+    lst = STATS.setdefault(model, [])
+    lst.append(item)
+    del lst[:-30]
+
+
+def speed_summary() -> dict[str, Any]:
+    """Moyennes des dernières réponses : chargement, lecture du prompt, vitesse d'écriture."""
+    out = {}
+    for model, items in STATS.items():
+        real = [i for i in items if i["kind"] != "warmup"]
+        chat_items = real or items[-1:]           # préchauffage seul : affiché comme tel
+        gen_t = sum(i["gen_tokens"] for i in real)
+        gen_ms = sum(i["gen_ms"] for i in real)
+        last = chat_items[-1]
+        out[model] = {"answers": len(real), "tokens_per_s": round(gen_t / gen_ms * 1000, 1) if gen_ms else None,
+                      "last": last, "reloads": sum(1 for i in real if i["load_ms"] > 3000),
+                      "avg_prompt_ms": round(sum(i["prompt_ms"] for i in chat_items) / len(chat_items)),
+                      "ctx": _st()["ctx"].get(model)}
+    return out
+
+
+_PROFILES: dict[str, dict[str, bool]] = {}
+
+
+async def profile(model: str) -> dict[str, bool]:
+    """Comment le modèle peut réutiliser son calcul d'une question à l'autre :
+    - recurrent : modèle hybride (Mamba / SSM : granite4-h, qwen3.5, qwen3-next…). Il ne reprend son calcul que si
+      le nouveau prompt PROLONGE exactement le précédent : chaque nouvelle conversation relit tout ;
+    - tools_last : le modèle range la liste des outils dans le DERNIER message (Llama 3.x) : elle est relue à
+      chaque question.
+    Dans ces deux cas, un prompt plus court (mode léger) fait gagner beaucoup de temps sur un petit processeur."""
+    if model in _PROFILES:
+        return _PROFILES[model]
+    try:
+        info = await show_model(model)
+    except OllamaError:
+        return {"recurrent": False, "tools_last": False}
+    keys = " ".join((info.get("model_info") or {}).keys())
+    prof = {"recurrent": bool(re.search(r"\.(ssm|mamba|shortconv|rwkv|linear_attn)", keys)),
+            "tools_last": "$.Tools $last" in (info.get("template") or "")}
+    _PROFILES[model] = prof
+    return prof
+
+
+async def light_mode(model: str) -> bool:
+    mode = config.data.get("light_tools", "auto")
+    if mode in (True, "on"):
+        return True
+    if mode in (False, "off"):
+        return False
+    prof = await profile(model)
+    return prof["recurrent"] or prof["tools_last"]
+
+
+def _options(model: str, options: dict | None) -> dict:
+    opts = {**config.data.get("options", {}), **(options or {})}
+    opts["num_ctx"] = context_for(model, (options or {}).get("num_ctx"))
+    return opts
+
+
+async def warmup(messages: list[dict], tools: list[dict] | None = None, model: str | None = None,
+                 num_ctx: int | None = None) -> dict:
+    """Charge le modèle et calcule à l'avance le début du prompt (consignes + outils) : la première vraie question
+    n'a plus qu'à lire ses quelques mots. Ollama réutilise ce début tant qu'il ne change pas."""
+    model = model or config.data["model"]
+    payload: dict[str, Any] = {"model": model, "messages": messages, "stream": False,
+                               "keep_alive": config.data.get("keep_alive", "10m"),
+                               "options": {**_options(model, {"num_ctx": num_ctx} if num_ctx else None),
+                                           "num_predict": 1}}
+    if tools:
+        payload["tools"] = tools
+    if config.data.get("think") is not None:
+        payload["think"] = think_value(model, config.data["think"])
+    try:
+        res = await _request("POST", "/api/chat", timeout=900, json=payload)
+    except OllamaError as e:
+        if "does not support" not in str(e):
+            raise
+        payload.pop("think", None)
+        if "tools" in str(e):
+            payload.pop("tools", None)
+        res = await _request("POST", "/api/chat", timeout=900, json=payload)
+    _record(model, res, "warmup")
+    return res
+
+
 def _base() -> str:
     return config.data.get("ollama_url", "http://127.0.0.1:11434").rstrip("/")
 
@@ -179,7 +351,7 @@ async def chat(messages: list[dict], tools: list[dict] | None = None, model: str
         "messages": messages,
         "stream": False,
         "keep_alive": config.data.get("keep_alive", "10m"),
-        "options": {**config.data.get("options", {}), **(options or {})},
+        "options": _options(model or config.data["model"], options),
     }
     if tools:
         payload["tools"] = tools
@@ -190,16 +362,23 @@ async def chat(messages: list[dict], tools: list[dict] | None = None, model: str
     elif config.data.get("think") is not None:
         payload["think"] = think_value(payload["model"], config.data["think"])
     try:
-        return await _request("POST", "/api/chat", timeout=600, json=payload)
+        res = await _request("POST", "/api/chat", timeout=600, json=payload)
     except OllamaError as e:
         msg = str(e)
         if "does not support thinking" in msg and "think" in payload:
             payload.pop("think")
-            return await _retry(payload)
-        if tools and "does not support tools" in msg:
+            res = await _retry(payload)
+        elif tools and "does not support tools" in msg:
             payload.pop("tools")
-            return await _retry(payload)
-        raise
+            res = await _retry(payload)
+        elif tools and _bad_tool_call(msg):
+            # petit modèle : appel d'outil mal écrit, illisible pour Ollama → un nouvel essai, plus sage
+            payload["options"] = {**payload["options"], "temperature": 0.2}
+            res = await _request("POST", "/api/chat", timeout=600, json=payload)
+        else:
+            raise
+    _record(payload["model"], res, "chat")
+    return res
 
 
 async def chat_stream(messages: list[dict], tools: list[dict] | None = None, model: str | None = None,
@@ -209,7 +388,7 @@ async def chat_stream(messages: list[dict], tools: list[dict] | None = None, mod
     payload: dict[str, Any] = {
         "model": model or config.data["model"], "messages": messages, "stream": True,
         "keep_alive": config.data.get("keep_alive", "10m"),
-        "options": {**config.data.get("options", {}), **(options or {})},
+        "options": _options(model or config.data["model"], options),
     }
     if tools:
         payload["tools"] = tools
@@ -256,15 +435,28 @@ async def chat_stream(messages: list[dict], tools: list[dict] | None = None, mod
             if attempt < 2 and "does not support tools" in msg and "tools" in payload:
                 payload.pop("tools")
                 continue
+            if attempt < 2 and "tools" in payload and _bad_tool_call(msg):
+                payload["options"] = {**payload["options"], "temperature": 0.2}
+                if on_delta:
+                    await on_delta("text", "\n")
+                continue
             raise
         message = {"role": "assistant", "content": "".join(content)}
         if thinking:
             message["thinking"] = "".join(thinking)
         if calls:
             message["tool_calls"] = calls
+        _record(payload["model"], last, "stream")
         return {**{k: v for k, v in last.items() if k != "message"}, "message": message,
                 "model": last.get("model", payload["model"])}
     raise OllamaError("Réponse impossible du modèle.")
+
+
+def _bad_tool_call(msg: str) -> bool:
+    """Erreur d'Ollama en lisant un appel d'outil mal formé (fréquent avec les petits modèles)."""
+    low = msg.lower()
+    return any(k in low for k in ("expected element type", "failed to parse", "error parsing tool call",
+                                  "unexpected end of json", "invalid character"))
 
 
 async def _retry(payload: dict[str, Any]) -> dict[str, Any]:

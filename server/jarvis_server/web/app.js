@@ -868,6 +868,16 @@ VIEWS.models = async (root) => {
       ${cpuFirst ? cpuGroup + gpuGroup : gpuGroup + cpuGroup}
     </div>
     <div class="card">
+      <div class="card-head"><h2>Vitesse</h2><span class="spacer"></span><button class="btn ghost" id="speed-warm">Préchauffer maintenant</button><button class="btn primary" id="save-speed">Enregistrer</button></div>
+      <p class="muted small" style="margin-top:0">Sur une petite machine, le modèle passe l'essentiel de son temps à relire ses consignes et la liste de ses outils avant d'écrire le premier mot. Ces réglages lui évitent de recommencer à chaque question.</p>
+      <div id="speed-stats" class="small mono" style="margin:10px 0 14px">Mesures…</div>
+      <div class="grid g3 form">
+        <div class="field"><label class="check"><input type="checkbox" id="fast_intents" ${cfg.fast_intents !== false ? 'checked' : ''}> Réponses instantanées</label><span class="help">Heure, date, pause, morceau suivant, volume, minuteur, ouvrir une appli, itinéraire, musique : exécutés tout de suite, sans passer par l'IA.</span></div>
+        <div class="field"><label class="check"><input type="checkbox" id="warmup" ${cfg.warmup !== false ? 'checked' : ''}> Préchauffer au démarrage</label><span class="help">Le modèle est chargé et ses consignes préparées dès le démarrage : la première question ne paie pas ce temps.</span></div>
+        <label class="field">Mode léger (liste d'outils réduite)<select id="light_tools"><option value="auto" ${!['on', 'off'].includes(cfg.light_tools) ? 'selected' : ''}>Automatique (selon le modèle)</option><option value="on" ${cfg.light_tools === 'on' ? 'selected' : ''}>Toujours</option><option value="off" ${cfg.light_tools === 'off' ? 'selected' : ''}>Jamais</option></select><span class="help">N'envoie que les outils utiles à la demande. Automatique : pour les modèles hybrides (granite4, qwen3.5…) et Llama 3, qui ne peuvent pas réutiliser la liste complète d'une question à l'autre.</span></label>
+      </div>
+    </div>
+    <div class="card">
       <div class="card-head"><h2>Réglages de génération</h2><button class="btn primary" id="save-gen">Enregistrer</button></div>
       <div class="grid g3 form">
         <label class="field"><span>Température <span class="mono" id="temp-v">${opt.temperature ?? 0.7}</span></span><input type="range" id="o-temperature" min="0" max="1.5" step="0.05" value="${opt.temperature ?? 0.7}"><span class="help">Bas = précis, haut = créatif.</span></label>
@@ -942,6 +952,32 @@ VIEWS.models = async (root) => {
   $('#pull-btn').onclick = (e) => pull($('#pull-name').value.trim(), e.currentTarget);
   $$('[data-pull]').forEach((b) => (b.onclick = () => pull(b.dataset.pull, b)));
 
+  const showSpeed = async () => {
+    const el = $('#speed-stats');
+    if (!el) return;
+    try {
+      const sp = await api('/api/speed');
+      const st = sp.stats[sp.model];
+      const loaded = (sp.loaded || []).find((m) => m.name === sp.model);
+      const sec = (ms) => (ms / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' s';
+      const where = loaded ? `chargé (${loaded.gpu ? 'carte graphique' : 'processeur'}, contexte ${fmt(loaded.context || 0)})` : 'non chargé en mémoire';
+      el.innerHTML = `${esc(sp.model)} : ${where}` + (!st ? '<br>Pas encore de mesure : posez une question ou préchauffez.'
+        : st.last.kind === 'warmup' ? `<br>Préchauffage : chargement ${sec(st.last.load_ms)} · lecture des consignes ${sec(st.last.prompt_ms)} (${fmt(st.last.prompt_tokens)} tokens prêts d'avance)`
+        : `<br>Dernière réponse : chargement ${sec(st.last.load_ms)} · lecture des consignes ${sec(st.last.prompt_ms)} (${fmt(st.last.prompt_tokens)} tokens) · écriture ${st.tokens_per_s ?? '?'} tokens/s` +
+          `<br>Moyenne sur ${st.answers} réponse(s) : lecture ${sec(st.avg_prompt_ms)}${st.reloads ? ` · ${st.reloads} rechargement(s) du modèle` : ''}`);
+    } catch (e) { el.textContent = 'Mesures indisponibles : ' + e.message; }
+  };
+  showSpeed();
+  $('#speed-warm').onclick = (e) => guard(e.currentTarget, async () => {
+    $('#speed-stats').textContent = 'Préchauffage en cours (chargement du modèle et lecture des consignes)…';
+    const r = await api('/api/speed/warmup', { method: 'POST' });
+    toast(`Modèle prêt en ${(r.ms / 1000).toFixed(1)} s (${r.prompt_tokens} tokens de consignes préparés)`, 'success');
+    showSpeed();
+  });
+  $('#save-speed').onclick = (e) => guard(e.currentTarget, async () => {
+    await api('/api/config', { method: 'PUT', json: { fast_intents: $('#fast_intents').checked, warmup: $('#warmup').checked, light_tools: $('#light_tools').value } });
+    toast('Réglages de vitesse enregistrés', 'success');
+  });
   $('#reset-prompt').onclick = () => ($('#system_prompt').value = cfg.default_system_prompt);
   $('#save-gen').onclick = (e) => guard(e.currentTarget, async () => {
     const think = $('#think').value;
@@ -1870,6 +1906,7 @@ function unitsCard(cfg) {
       <label class="field">Blender du serveur<input id="u-3d-blender" value="${esc(s.blender_path || '')}" placeholder="détection automatique"><span class="help" id="u-3d-found"></span></label>
       <label class="field">Aperçu en direct<select id="u-3d-engine">${[['workbench', 'Workbench (rapide)'], ['cycles', 'Cycles (réaliste, lent sur CPU)'], ['eevee', 'EEVEE (carte graphique)']].map(([v, l]) => `<option value="${v}" ${(s.preview_engine || 'workbench') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" id="u-3d-on" ${s.enabled !== false ? 'checked' : ''}> Unité 3D activée</label>
+      <label class="check"><input type="checkbox" id="u-3d-auto" ${s.auto_install !== false ? 'checked' : ''}> Installer Blender tout seul s’il manque</label>
       <label class="check"><input type="checkbox" id="u-3d-python" ${s.allow_python ? 'checked' : ''}> Scripts Python bpy (bac à sable)</label>
       <label class="check"><input type="checkbox" id="u-3d-think" ${s.think ? 'checked' : ''}> Réflexion longue (plus lent)</label>
     </div></div>`;
@@ -1887,7 +1924,7 @@ function bindUnitsCard(root, cfg) {
     await api('/api/config', { method: 'PUT', json: {
       code: { model: $('#u-code-model').value, exec_timeout: +$('#u-code-timeout').value || 60, think: $('#u-code-think').checked },
       studio3d: { model: $('#u-3d-model').value, blender_path: $('#u-3d-blender').value.trim(), preview_engine: $('#u-3d-engine').value,
-        enabled: $('#u-3d-on').checked, allow_python: $('#u-3d-python').checked, think: $('#u-3d-think').checked },
+        enabled: $('#u-3d-on').checked, auto_install: $('#u-3d-auto').checked, allow_python: $('#u-3d-python').checked, think: $('#u-3d-think').checked },
     } });
     toast('Enregistré', 'success');
   });

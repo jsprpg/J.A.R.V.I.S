@@ -1,12 +1,14 @@
-"""Mode « objectif » de l'unité de code : l'IA travaille en continu, cycle après cycle, jusqu'à atteindre l'objectif.
+"""Mode « objectif » des unités du Studio : l'IA travaille en continu, cycle après cycle, jusqu'à atteindre
+l'objectif. Un même moteur pour l'unité de code (un objectif par projet) et l'unité 3D (identifiant « _3d »).
 
 Chaque cycle repart d'une base solide plutôt que d'une conversation interminable :
-- l'objectif et ses critères de réussite (fixés par l'utilisateur) ;
-- le plan de travail tenu par l'IA dans le projet (.jarvis/plan.md : étapes cochées / à faire) ;
-- le résumé des cycles précédents et les remarques envoyées par l'utilisateur pendant le travail ;
-- le graphe Graphify du projet (gros projets) et l'environnement Linux clos pour tester.
-Un cycle = l'IA choisit la prochaine étape du plan, la réalise, la teste, met le plan à jour. Elle s'arrête quand
-elle déclare l'objectif atteint (goal_done), quand l'utilisateur met en pause ou arrête, ou si elle tourne en rond.
+- l'objectif fixé par l'utilisateur et ses remarques envoyées pendant le travail ;
+- le plan de travail tenu par l'IA (étapes cochées / à faire, décisions, problèmes connus) ;
+- le résumé des cycles précédents ;
+- les outils de l'unité : fichiers, environnement clos et graphe pour le code ; Blender, recettes et fiches de
+  savoir-faire (skills) pour la 3D, avec un aperçu de la scène à chaque modification.
+L'IA s'arrête quand elle déclare l'objectif atteint (goal_done), quand l'utilisateur met en pause ou arrête,
+ou si elle tourne en rond.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ from .db import db
 
 STATE_DIR = DATA_DIR / "code" / ".goals"
 PLAN = ".jarvis/plan.md"
+UNIT_3D = "_3d"
 
 
 def _path(slug: str) -> Path:
@@ -43,26 +46,109 @@ def save(slug: str, st: dict[str, Any]) -> None:
     _path(slug).write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def plan_text(slug: str) -> str:
-    from .codeunit import ROOT
-    p = ROOT / slug / PLAN
-    try:
-        return p.read_text(encoding="utf-8")
-    except OSError:
-        return ""
+# ----- adaptateurs : ce qui change d'une unité à l'autre --------------------------------------------------------
+class CodeUnit:
+    passive = {"code_tree", "code_read", "code_graph", "code_search"}
+
+    def __init__(self, slug: str):
+        from . import codeunit
+        self.cu, self.slug = codeunit, slug
+        self.key = self.topic = "code:" + slug
+        self.label = "de code"
+
+    def plan_get(self) -> str:
+        try:
+            return (self.cu.ROOT / self.slug / PLAN).read_text(encoding="utf-8")
+        except OSError:
+            return ""
+
+    def plan_set(self, text: str) -> None:
+        self.cu.write(self.slug, PLAN, text, by="ai", animate=False)
+
+    def system(self) -> str:
+        return self.cu._system(self.cu.project(self.slug))
+
+    def tools(self) -> list[dict]:
+        return self.cu.agent_tools(bool(self.cu.project(self.slug).get("exec")), self.slug)
+
+    def executor(self):
+        return self.cu._executor(self.slug)
+
+    def model(self) -> str:
+        return self.cu.cfg().get("model") or ""
+
+    def think(self) -> bool:
+        return bool(self.cu.cfg().get("think", True))
+
+    async def sees(self) -> bool:
+        return await self.cu.sees_images()
+
+    method = ("1) choisis la prochaine étape non faite du plan (au premier cycle : analyse et écris un plan détaillé "
+              "et réaliste) ; 2) réalise-la complètement (code propre, fichiers complets) ; 3) vérifie-la (tests, "
+              "exécution, capture d'écran si c'est visuel)")
+
+
+class Unit3D:
+    passive = {"blender_scene", "skill_list", "skill_read"}
+
+    def __init__(self, slug: str = UNIT_3D):
+        from . import studio3d
+        self.s3, self.slug = studio3d, slug
+        self.key, self.topic = studio3d.KEY, "3d"
+        self.label = "3D"
+
+    def plan_get(self) -> str:
+        try:
+            return (self.s3.ROOT / "plan.md").read_text(encoding="utf-8")
+        except OSError:
+            return ""
+
+    def plan_set(self, text: str) -> None:
+        self.s3.ROOT.mkdir(parents=True, exist_ok=True)
+        (self.s3.ROOT / "plan.md").write_text(text, encoding="utf-8")
+
+    def system(self) -> str:
+        return self.s3.system_prompt()
+
+    def tools(self) -> list[dict]:
+        return self.s3.agent_tools()
+
+    def executor(self):
+        return self.s3._execute
+
+    def model(self) -> str:
+        return self.s3.cfg().get("model") or ""
+
+    def think(self) -> bool:
+        return bool(self.s3.cfg().get("think", False))
+
+    async def sees(self) -> bool:
+        return await self.s3.sees_images()
+
+    method = ("1) choisis la prochaine étape non faite du plan (au premier cycle : lis les fiches de savoir-faire "
+              "utiles avec skill_read, puis écris un plan pièce par pièce : formes, tailles en mètres, couleurs, "
+              "recettes à utiliser) ; 2) construis-la (blender_recipe quand une recette existe, sinon blender_add / "
+              "blender_edit) ; 3) regarde l'aperçu que tu reçois et corrige ce qui est mal placé, mal proportionné "
+              "ou manquant")
+
+
+def unit(slug: str):
+    return Unit3D(slug) if slug == UNIT_3D else CodeUnit(slug)
 
 
 def public(slug: str) -> dict[str, Any]:
     st = load(slug)
     if not st:
         return {"active": False}
+    u = unit(slug)
     return {"active": True, "goal": st.get("goal", ""), "status": st.get("status"), "cycle": st.get("cycle", 0),
             "started": st.get("started"), "history": st.get("history", [])[-30:], "notes": st.get("notes", []),
-            "plan": plan_text(slug), "running": agents.busy("code:" + slug) and st.get("status") == "running"}
+            "plan": u.plan_get(), "result": st.get("result", ""),
+            "running": agents.busy(u.key) and st.get("status") == "running"}
 
 
 def _publish(slug: str) -> None:
-    bus.publish("code:" + slug, {"type": "goal", **public(slug)})
+    bus.publish(unit(slug).topic, {"type": "goal", **public(slug)})
 
 
 GOAL_TOOLS = [
@@ -74,30 +160,28 @@ GOAL_TOOLS = [
         "parameters": {"type": "object", "properties": {"contenu": {"type": "string"}}, "required": ["contenu"]}}},
     {"type": "function", "function": {
         "name": "goal_done",
-        "description": "Déclare l'objectif ATTEINT, seulement quand tout est fait ET vérifié (tests passés, captures "
-                       "conformes). Donne un résumé de ce qui a été livré et comment l'utiliser.",
+        "description": "Déclare l'objectif ATTEINT, seulement quand tout est fait ET vérifié (tests passés, aperçu "
+                       "conforme). Donne un résumé de ce qui a été livré et comment l'utiliser.",
         "parameters": {"type": "object", "properties": {"resume": {"type": "string"}}, "required": ["resume"]}}},
 ]
 
 
-def _goal_block(st: dict[str, Any], slug: str) -> str:
+def _goal_block(st: dict[str, Any], u) -> str:
     hist = st.get("history", [])[-6:]
     past = "\n".join(f"- Cycle {h['cycle']} : {h['summary'][:600]}" for h in hist) or "(premier cycle)"
-    plan = plan_text(slug) or "(aucun plan : commence par en écrire un avec goal_plan)"
+    plan = u.plan_get() or "(aucun plan : commence par en écrire un avec goal_plan)"
     return (
         "MODE OBJECTIF — tu travailles en continu, cycle après cycle, jusqu'à ce que l'objectif soit atteint.\n"
         f"OBJECTIF : {st['goal']}\n\n"
-        f"PLAN ACTUEL ({PLAN}) :\n{plan[:6000]}\n\n"
+        f"PLAN ACTUEL :\n{plan[:6000]}\n\n"
         f"CYCLES PRÉCÉDENTS :\n{past}\n\n"
-        "Méthode pour CE cycle : 1) choisis la prochaine étape non faite du plan (au premier cycle : analyse et "
-        "écris un plan détaillé et réaliste) ; 2) réalise-la complètement (code propre, fichiers complets) ; "
-        "3) vérifie-la (tests, exécution, capture d'écran si c'est visuel) ; 4) mets le plan à jour avec goal_plan "
-        "(coche ce qui est fait, note les problèmes) ; 5) termine le cycle par un résumé court. N'appelle goal_done "
-        "que lorsque l'objectif ENTIER est livré et vérifié.")
+        f"Méthode pour CE cycle : {u.method} ; 4) mets le plan à jour avec goal_plan (coche ce qui est fait, note "
+        "les problèmes) ; 5) termine le cycle par un résumé court. N'appelle goal_done que lorsque l'objectif ENTIER "
+        "est livré et vérifié.")
 
 
 async def _loop(slug: str) -> None:
-    from . import codeunit
+    u = unit(slug)
     st = load(slug)
     idle = errors = 0
     while st.get("status") == "running":
@@ -106,17 +190,16 @@ async def _loop(slug: str) -> None:
         st["notes"] = []
         save(slug, st)
         _publish(slug)
-        p = codeunit.project(slug)
-        system = codeunit._system(p) + "\n\n" + _goal_block(st, slug)
+        system = u.system() + "\n\n" + _goal_block(st, u)
         text = f"Cycle {st['cycle']} : avance vers l'objectif."
         if notes:
             text += "\nRemarques de l'utilisateur à prendre en compte :\n" + "\n".join(f"- {n}" for n in notes)
         done_box: dict[str, str] = {}
-        base_exec = codeunit._executor(slug)
+        base_exec = u.executor()
 
         async def execute(name: str, args: dict, _box=done_box) -> Any:
             if name == "goal_plan":
-                codeunit.write(slug, PLAN, str(args.get("contenu") or ""), by="ai", animate=False)
+                u.plan_set(str(args.get("contenu") or ""))
                 _publish(slug)
                 return "Plan enregistré."
             if name == "goal_done":
@@ -127,12 +210,9 @@ async def _loop(slug: str) -> None:
         t0 = time.time()
         try:
             reply = await agents.run(
-                "code:" + slug, topic="code:" + slug, model=codeunit.cfg().get("model") or "", system=system,
-                tools=codeunit.agent_tools(bool(p.get("exec")), slug) + GOAL_TOOLS, execute=execute, text=text,
-                sees_images=await codeunit.sees_images(),
-                conv_id=f"goal-{slug}-{st['cycle']}", source="code",
-                max_rounds=int(codeunit.cfg().get("max_rounds", 40)),
-                think=bool(codeunit.cfg().get("think", True)))
+                u.key, topic=u.topic, model=u.model(), system=system, tools=u.tools() + GOAL_TOOLS, execute=execute,
+                text=text, sees_images=await u.sees(), conv_id=f"goal-{slug}-{st['cycle']}", source=u.topic.split(":")[0],
+                max_rounds=40, think=u.think())
             errors = 0
         except asyncio.CancelledError:
             raise
@@ -140,15 +220,15 @@ async def _loop(slug: str) -> None:
             reply = f"Erreur pendant le cycle : {e}"
             errors += 1
         st = load(slug)                                   # l'utilisateur a pu mettre en pause pendant le cycle
-        tools_used = agents.last_tools("code:" + slug)
+        tools_used = agents.last_tools(u.key)
         st.setdefault("history", []).append({"cycle": st.get("cycle"), "summary": (reply or "")[:2000],
                                              "seconds": round(time.time() - t0), "tools": tools_used[:40],
                                              "at": datetime.now().isoformat(timespec="seconds")})
-        idle = idle + 1 if not [t for t in tools_used if t not in ("code_tree", "code_read", "code_graph")] else 0
+        idle = idle + 1 if not [t for t in tools_used if t not in u.passive] else 0
         if done_box:
             st["status"] = "done"
             st["result"] = done_box["resume"]
-            db.log("code", f"Objectif atteint ({slug}) en {st['cycle']} cycle(s)")
+            db.log("goals", f"Objectif {u.label} atteint ({slug}) en {st['cycle']} cycle(s)")
         elif errors >= 3:
             st["status"] = "blocked"
             st["result"] = "Trois cycles de suite en erreur : objectif mis en pause."
@@ -162,21 +242,24 @@ async def _loop(slug: str) -> None:
 
 
 def start(slug: str, goal: str = "") -> dict[str, Any]:
+    u = unit(slug)
     st = load(slug)
     if goal.strip():
         st = {"goal": goal.strip()[:4000], "status": "running", "cycle": 0, "history": [], "notes": [],
               "started": datetime.now().isoformat(timespec="seconds")}
+        if slug == UNIT_3D:
+            u.plan_set("")                                 # nouvel objectif 3D : nouveau plan
     elif not st:
         raise ValueError("Objectif manquant.")
     else:
         st["status"] = "running"
     save(slug, st)
-    if not agents.start("code:" + slug, _loop(slug)):
+    if not agents.start(u.key, _loop(slug)):
         st["status"] = "paused"
         save(slug, st)
-        raise ValueError("L'IA de code est déjà occupée sur ce projet : arrêtez la tâche en cours d'abord.")
+        raise ValueError(f"L'IA {u.label} est déjà occupée : arrêtez la tâche en cours d'abord.")
     _publish(slug)
-    db.log("code", f"Objectif lancé ({slug}) : {st['goal'][:120]}")
+    db.log("goals", f"Objectif {u.label} lancé ({slug}) : {st['goal'][:120]}")
     return public(slug)
 
 
@@ -185,7 +268,7 @@ def pause(slug: str, final: bool = False) -> dict[str, Any]:
     if st:
         st["status"] = "stopped" if final else "paused"
         save(slug, st)
-        agents.stop("code:" + slug)
+        agents.stop(unit(slug).key)
         _publish(slug)
     return public(slug)
 
@@ -216,9 +299,9 @@ async def resume_on_boot() -> None:
             st = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if st.get("status") == "running" and not agents.busy("code:" + f.stem):
+        if st.get("status") == "running" and not agents.busy(unit(f.stem).key):
             try:
-                agents.start("code:" + f.stem, _loop(f.stem))
-                db.log("code", f"Objectif repris après redémarrage : {f.stem}")
+                agents.start(unit(f.stem).key, _loop(f.stem))
+                db.log("goals", f"Objectif repris après redémarrage : {f.stem}")
             except Exception as e:
-                db.log("code", f"Reprise de l'objectif {f.stem} impossible : {e}", "warning")
+                db.log("goals", f"Reprise de l'objectif {f.stem} impossible : {e}", "warning")

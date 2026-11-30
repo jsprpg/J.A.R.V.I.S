@@ -12,6 +12,7 @@ from typing import Callable
 import numpy as np
 import sounddevice as sd
 
+from . import devicectl
 from .blender3d import LABELS as BLENDER_LABELS, BlenderLink
 from .server import JarvisServer, ServerError
 from .settings import resource_path
@@ -372,7 +373,8 @@ class VoiceEngine(threading.Thread):
         if time.time() - self.conv_last > CONVERSATION_TTL:
             self.conv_id = None
         try:
-            r = self.server.chat(text, self.conv_id, [a["id"] for a in files], self.blender.schemas())
+            r = self.server.chat(text, self.conv_id, [a["id"] for a in files],
+                                 self.blender.schemas() + devicectl.TOOLS)
             r = self._client_tools(r)
         except ServerError as e:
             self.ui.state("error", "erreur")
@@ -398,9 +400,11 @@ class VoiceEngine(threading.Thread):
             pend = r["pending"]
             call = pend.get("call") or {}
             name, args = str(call.get("name", "")), call.get("args") or {}
-            self.ui.state("thinking", BLENDER_LABELS.get(name, "outil du PC"))
+            self.ui.state("thinking", BLENDER_LABELS.get(name) or devicectl.LABELS.get(name, "outil du PC"))
             images: list[str] = []
-            if name.startswith("blender_"):
+            if name in devicectl.NAMES:                      # applis du PC, lecture en cours
+                result = devicectl.call(name, args if isinstance(args, dict) else {})
+            elif name.startswith("blender_"):
                 try:
                     result, files = self.blender.call(name, args if isinstance(args, dict) else {})
                 except Exception as e:                       # jamais bloquer la conversation

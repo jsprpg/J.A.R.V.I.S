@@ -244,6 +244,10 @@ class Database:
             (conversation_id, limit))
         return list(reversed(rows))
 
+    def count_messages(self, conversation_id: str) -> int:
+        rows = self._all("SELECT COUNT(*) AS n FROM messages WHERE conversation_id=?", (conversation_id,))
+        return int(rows[0]["n"]) if rows else 0
+
     def messages_for_day(self, day: str) -> list[dict[str, Any]]:
         return self._all("SELECT ts, conversation_id, source, role, content FROM messages WHERE day=? ORDER BY id",
                          (day,))

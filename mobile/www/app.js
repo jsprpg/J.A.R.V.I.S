@@ -297,7 +297,9 @@ async function send(text) {
   setState('thinking', ready.some((p) => !done(p)) ? 'lecture du fichier' : 'réflexion');
   let reply = '';
   try {
-    const r = await api('/api/chat', { json: { message: text, conversation_id: convId, source: 'mobile', files: ready.map((p) => p.id) } });
+    let r = await api('/api/chat', { json: { message: text, conversation_id: convId, source: 'mobile', files: ready.map((p) => p.id),
+      client_tools: nativeApps() ? DEVICE_TOOLS : [] } });
+    r = await runDeviceTools(r, typing);
     typing.remove();
     convId = r.conversation_id; store.set('conv', convId);
     reply = r.reply || '';
@@ -385,8 +387,56 @@ function openViewer(title, html, ext = '') {
   $('#viewer').classList.remove('hidden');
   history.pushState({ overlay: 'viewer' }, '');
 }
+// ---------------------------------------------------------------- applis du téléphone (plugin natif JarvisApps)
+const nativeApps = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.JarvisApps;
+const DEVICE_TOOLS = [
+  { type: 'function', function: { name: 'device_open_app', description: 'Ouvre une application installée sur le téléphone de l’utilisateur, par son nom (ex. « YouTube Music », « Spotify », « Paramètres », « WhatsApp »).',
+    parameters: { type: 'object', properties: { nom: { type: 'string' } }, required: ['nom'] } } },
+  { type: 'function', function: { name: 'device_list_apps', description: 'Liste les applications installées sur le téléphone (filtre optionnel par nom).',
+    parameters: { type: 'object', properties: { recherche: { type: 'string' } }, required: [] } } },
+  { type: 'function', function: { name: 'device_media', description: 'Pilote la lecture en cours sur le téléphone (YouTube Music, Spotify, vidéo…) : pause/lecture, suivant, précédent, stop, volume.',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['lecture_pause', 'suivant', 'precedent', 'stop', 'volume_plus', 'volume_moins', 'muet'] },
+      fois: { type: 'integer', description: 'Répéter (ex. volume_plus 5 fois)' } }, required: ['action'] } } },
+];
+const MEDIA_TXT = { lecture_pause: 'Lecture / pause', suivant: 'Morceau suivant', precedent: 'Morceau précédent', stop: 'Lecture arrêtée', volume_plus: 'Volume monté', volume_moins: 'Volume baissé', muet: 'Son coupé / rétabli' };
+async function deviceTool(name, args) {
+  const P = nativeApps();
+  if (!P) return 'Outil indisponible sur cet appareil.';
+  try {
+    if (name === 'device_open_app') { const r = await P.launchApp({ name: String(args.nom || '') }); return `« ${r.name} » est ouvert sur le téléphone.`; }
+    if (name === 'device_list_apps') {
+      const r = await P.listApps({ query: String(args.recherche || '') });
+      return r.apps.length ? `${r.apps.length} application(s) : ` + r.apps.slice(0, 150).map((a) => a.name).join(', ') : 'Aucune application trouvée.';
+    }
+    if (name === 'device_media') {
+      const r = await P.mediaKey({ action: String(args.action || ''), times: Number(args.fois || 1) });
+      return `${MEDIA_TXT[args.action] || 'Fait'} (volume ${r.volume}/${r.max}).`;
+    }
+  } catch (e) { return 'Erreur : ' + (e.message || e); }
+  return 'Outil inconnu : ' + name;
+}
+// Le serveur demande d'exécuter un outil sur le téléphone : on l'exécute et on renvoie le résultat, jusqu'à la réponse
+async function runDeviceTools(r, typing) {
+  for (let i = 0; i < 12 && r && r.pending; i++) {
+    const call = r.pending.call || {};
+    if (typing) typing.innerHTML = `<i></i><i></i><i></i> ${esc({ device_open_app: 'ouverture de l’appli', device_list_apps: 'applis du téléphone', device_media: 'lecture en cours' }[call.name] || 'outil du téléphone')}`;
+    const result = await deviceTool(call.name, call.args || {});
+    r = await api('/api/chat/continue', { json: { session: r.pending.session, call_id: call.id || '', result } });
+  }
+  return r;
+}
+async function launchAction(a) {
+  const P = nativeApps();
+  if (a.label) toast('↗ ' + a.label, '', 3500);
+  if (P) {
+    try { await P.openUrl({ url: a.url, fallback: a.fallback || '' }); return; } catch (e) { toast('Impossible d’ouvrir : ' + (e.message || e), 'error'); return; }
+  }
+  window.location.href = /^https?:/.test(a.url) || !a.fallback ? a.url : a.fallback;   // sans plugin : lien direct
+}
+
 async function applyAction(a) {
   if (a.type === 'close') return closeOverlays();
+  if (a.type === 'launch') return launchAction(a);
   if (a.type !== 'open') return;
   if (a.studio) return toast(`Suivez le travail en direct dans le Studio ${a.studio === '3d' ? '3D' : 'code'} (logiciel PC ou panel web).`, '', 5000);
   if (a.url) {

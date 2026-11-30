@@ -66,6 +66,7 @@ async def run(key: str, *, topic: str, model: str, system: str, tools: list[dict
     db.add_message(conv_id, source, "user", text)
     reply, nudged, looks = "", 0, 0
     used: list[str] = []
+    last_err, same_err = "", 0
     try:
         for step in range(max_rounds):
             t0 = time.perf_counter()
@@ -128,6 +129,18 @@ async def run(key: str, *, topic: str, model: str, system: str, tools: list[dict
                 out = str(out)
                 bus.publish(topic, {"type": "agent", "state": "result", "name": name, "text": out[:400],
                                     "error": out.startswith("Erreur")})
+                if out.startswith("Erreur"):
+                    same_err = same_err + 1 if out == last_err else 1
+                    last_err = out
+                    if same_err >= 3:
+                        out += ("\nATTENTION : c'est la 3e fois que cet appel échoue exactement de la même façon. "
+                                "Ne le refais pas à l'identique : change d'approche (autres paramètres, autre outil, "
+                                "ou construis à la main avec des formes simples).")
+                    if same_err >= 6:
+                        messages.append({"role": "tool", "content": out[:12000], "tool_name": name})
+                        raise RuntimeError("l'IA répète la même erreur en boucle : tâche interrompue")
+                else:
+                    same_err, last_err = 0, ""
                 messages.append({"role": "tool", "content": out[:12000], "tool_name": name})
                 if images and sees_images and looks < 4:
                     looks += 1
@@ -143,6 +156,8 @@ async def run(key: str, *, topic: str, model: str, system: str, tools: list[dict
         raise
     except llm.OllamaError as e:
         reply = f"Erreur du modèle ({model}) : {e}"
+    except RuntimeError as e:
+        reply = f"Tâche interrompue : {e}."
     reply = reply or "Terminé (le modèle n'a pas donné de résumé)."
     db.add_message(conv_id, source, "assistant", reply)
     _last_reply[key] = reply

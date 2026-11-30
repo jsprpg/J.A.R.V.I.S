@@ -32,7 +32,9 @@ LIVE = ROOT / "live"
 BRIDGE = BASE_DIR / "blender_bridge.py"
 KEY = "3d"
 TIMEOUTS = {"render": 900, "export": 300, "import": 300, "file": 120, "preview": 180}
-MODIFY = {"blender_add", "blender_edit", "blender_import", "blender_python", "blender_file"}
+MODIFY = {"blender_add", "blender_edit", "blender_import", "blender_python", "blender_file", "blender_recipe"}
+BLENDER_HOME = DATA_DIR / "blender"             # Blender téléchargé automatiquement (sans droits administrateur)
+_install: dict[str, Any] = {"state": "idle", "progress": 0.0, "error": "", "version": ""}
 
 
 class Studio3DError(RuntimeError):
@@ -55,6 +57,7 @@ def find_blender() -> str | None:
         return configured
     local = os.environ.get("LOCALAPPDATA", "")
     patterns = ["/opt/blender/blender", "/opt/blender*/blender", "/usr/local/blender*/blender",
+                str(BLENDER_HOME / "blender-*" / "blender"), str(BLENDER_HOME / "blender-*" / "blender.exe"),
                 os.path.join(local, "Programs", "Blender", "*", "blender.exe"),
                 os.path.join(local, "Programs", "Blender*", "blender.exe"),
                 r"C:\Program Files\Blender Foundation\*\blender.exe"]
@@ -62,6 +65,116 @@ def find_blender() -> str | None:
     if found:
         return max(found, key=_version_key)
     return shutil.which("blender") or (shutil.which("blender", path="/snap/bin") if sys.platform != "win32" else None)
+
+
+# ----- installation automatique de Blender (dernière version officielle) ------------------------------------------
+def _latest_archive() -> tuple[str, str]:
+    """URL et version de la dernière archive officielle pour ce système (Linux x64 ou Windows x64)."""
+    import platform
+    import urllib.request
+    base = "https://download.blender.org/release/"
+    machine = platform.machine().lower()
+    if machine not in ("x86_64", "amd64"):
+        raise Studio3DError(f"Blender officiel n'existe pas pour ce processeur ({machine}).")
+    suffix = "windows-x64.zip" if sys.platform == "win32" else "linux-x64.tar.xz"
+    req = urllib.request.Request(base, headers={"User-Agent": "Jarvis-Studio3D/1.0"})
+    index = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
+    dirs = sorted(set(re.findall(r"Blender(\d+)\.(\d+)/", index)), key=lambda t: (int(t[0]), int(t[1])))
+    for major, minor in reversed(dirs[-4:]):
+        sub = f"{base}Blender{major}.{minor}/"
+        page = urllib.request.urlopen(urllib.request.Request(sub, headers={"User-Agent": "Jarvis-Studio3D/1.0"}),
+                                      timeout=30).read().decode("utf-8", "replace")
+        files = sorted(set(re.findall(r"blender-(\d+\.\d+\.\d+)-" + re.escape(suffix), page)),
+                       key=lambda v: tuple(int(x) for x in v.split(".")))
+        if files:
+            return f"{sub}blender-{files[-1]}-{suffix}", files[-1]
+    raise Studio3DError("Aucune archive Blender trouvée sur download.blender.org.")
+
+
+def _download_and_extract(loop: asyncio.AbstractEventLoop) -> str:
+    import tarfile
+    import urllib.request
+    import zipfile
+    url, version = _latest_archive()
+    _install.update(state="downloading", version=version, progress=0.0)
+    BLENDER_HOME.mkdir(parents=True, exist_ok=True)
+    archive = BLENDER_HOME / url.rsplit("/", 1)[1]
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Jarvis-Studio3D/1.0"}),
+                                timeout=60) as r, open(archive, "wb") as f:
+        total = int(r.headers.get("Content-Length") or 0)
+        done, last = 0, -1
+        while chunk := r.read(1 << 20):
+            f.write(chunk)
+            done += len(chunk)
+            pct = int(done * 100 / total) if total else 0
+            if pct != last and pct % 2 == 0:
+                last = pct
+                _install["progress"] = pct / 100
+                bus.publish_threadsafe(loop, "3d", {"type": "install", "state": "downloading", "progress": pct,
+                                                    "version": version})
+    _install["state"] = "extracting"
+    bus.publish_threadsafe(loop, "3d", {"type": "install", "state": "extracting", "version": version})
+    if archive.suffix == ".zip":
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(BLENDER_HOME)
+    else:
+        with tarfile.open(archive, "r:xz") as t:
+            try:
+                t.extractall(BLENDER_HOME, filter="data")
+            except TypeError:                            # Python < 3.12
+                t.extractall(BLENDER_HOME)
+    archive.unlink(missing_ok=True)
+    exe = find_blender()
+    if not exe:
+        raise Studio3DError("Archive extraite mais Blender introuvable.")
+    if sys.platform != "win32":
+        os.chmod(exe, 0o755)
+    r = subprocess.run([exe, "-b", "--factory-startup", "--version"], capture_output=True, timeout=120,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if r.returncode != 0:
+        raise Studio3DError("Blender téléchargé mais il ne démarre pas (bibliothèques système manquantes ?). Sous "
+                            "Linux : sudo jarvis update les installe. Détail : " +
+                            r.stderr.decode("utf-8", "replace").strip()[-200:])
+    return exe
+
+
+async def ensure_blender() -> str:
+    """Blender présent ? Sinon, téléchargement automatique de la dernière version dans data/blender."""
+    exe = find_blender()
+    if exe:
+        return exe
+    if not cfg().get("auto_install", True):
+        raise Studio3DError("Blender n'est pas installé sur le serveur (installation automatique désactivée).")
+    if _install["state"] in ("downloading", "extracting"):
+        raise Studio3DError(f"Blender est en cours d'installation ({int(_install['progress'] * 100)} %) : "
+                            "réessaie dans un moment.")
+    _install.update(state="downloading", progress=0.0, error="")
+    db.log("studio3d", "Blender absent : téléchargement automatique de la dernière version")
+    try:
+        exe = await asyncio.to_thread(_download_and_extract, asyncio.get_running_loop())
+    except Exception as e:
+        _install.update(state="error", error=str(e))
+        bus.publish("3d", {"type": "install", "state": "error", "error": str(e)})
+        db.log("studio3d", f"Installation automatique de Blender impossible : {e}", "error")
+        raise Studio3DError(f"Installation automatique de Blender impossible : {e}")
+    _install.update(state="ready", progress=1.0)
+    bus.publish("3d", {"type": "install", "state": "ready", "version": _install["version"]})
+    db.log("studio3d", f"Blender {_install['version']} installé automatiquement : {exe}")
+    return exe
+
+
+async def auto_install_on_boot() -> None:
+    """Au démarrage du serveur : si l'unité 3D est activée et que Blender manque, on l'installe tout seul."""
+    await asyncio.sleep(30)
+    if cfg().get("enabled", True) and cfg().get("auto_install", True) and not find_blender():
+        try:
+            await ensure_blender()
+        except Studio3DError:
+            pass
+
+
+def install_state() -> dict[str, Any]:
+    return dict(_install)
 
 
 class Studio:
@@ -136,6 +249,8 @@ class Studio:
         return resp
 
     async def call(self, op: str, args: dict) -> dict:
+        if not self.alive() and not find_blender():
+            await ensure_blender()                       # premier usage sans Blender : installation automatique
         return await asyncio.to_thread(self.call_sync, op, args)
 
     def stop(self) -> bool:
@@ -232,9 +347,35 @@ GUIDE = (
     "projet (blender_file save avec un nom) quand une création est terminée. Termine par un résumé court en "
     "français. N'invente jamais le contenu d'une scène : lis-la.")
 
+SKILLS_GUIDE = (
+    "TES SKILLS (pour faire de beaux modèles) :\n"
+    "1) RECETTES avec blender_recipe : objets courants construits d'un coup, aux bonnes proportions. Utilise-les "
+    "dès que l'objet (ou une partie de la scène) en fait partie, puis personnalise (options, couleurs) et retouche "
+    "les pièces avec blender_edit. Recettes :\n{recipes}\n"
+    "2) FICHES DE SAVOIR-FAIRE avec skill_read (lis celles qui concernent ta création AVANT de construire) :\n"
+    "{skills}\n"
+    "Repères : X droite, Y profondeur, DEVANT = -Y (face à la caméra), Z haut, sol z = 0 ; location = centre de la "
+    "pièce ; cylindre vertical par défaut, cône pointe en haut (nez vers l'avant : rotation [90, 0, 0]).")
+
+
+def system_prompt() -> str:
+    from . import skills3d
+    skills = "\n".join(f"- {s['name']} : {s['description']}" for s in skills3d.skills())
+    return (GUIDE.format(name=config.data.get("assistant_name", "Jarvis")) + "\n\n" +
+            SKILLS_GUIDE.format(recipes=skills3d.recipe_lines(), skills=skills))
+
+
+async def sees_images() -> bool:
+    from .files import capabilities
+    try:
+        return "vision" in await capabilities(cfg().get("model") or config.data["model"])
+    except Exception:
+        return False
+
 
 def agent_tools() -> list[dict]:
-    return blender_tools.TOOLS + ([blender_tools.PYTHON_TOOL] if cfg().get("allow_python") else [])
+    from . import skills3d
+    return blender_tools.TOOLS + skills3d.TOOLS + ([blender_tools.PYTHON_TOOL] if cfg().get("allow_python") else [])
 
 
 OPS = {"blender_scene": "scene", "blender_add": "add", "blender_edit": "edit", "blender_render": "render",
@@ -242,6 +383,36 @@ OPS = {"blender_scene": "scene", "blender_add": "add", "blender_edit": "edit", "
 
 
 async def _execute(name: str, args: dict) -> Any:
+    from . import skills3d
+    if name == "skill_list":
+        return "\n".join(f"- {s['name']} : {s['title']} — {s['description']}" for s in skills3d.skills())
+    if name == "skill_read":
+        text = skills3d.skill_text(str(args.get("nom") or ""))
+        if text is None:
+            return "Fiche inconnue. Fiches : " + ", ".join(s["name"] for s in skills3d.skills())
+        bus.publish("3d", {"type": "skill", "name": str(args.get("nom"))})
+        return text
+    if name == "blender_recipe":
+        try:
+            objs = skills3d.build(args.get("recette", ""), args.get("options") or {}, args.get("position"),
+                                  args.get("orientation") or 0, args.get("echelle") or 1, str(args.get("nom") or ""))
+        except KeyError as e:
+            return f"Erreur : {e.args[0]}"
+        made = []
+        for k in range(0, len(objs), 60):               # le pont crée au plus 60 pièces par appel
+            try:
+                resp = await studio.call("add", {"objects": objs[k:k + 60]})
+            except Studio3DError as e:
+                return f"Erreur : {e}"
+            if not resp.get("ok"):
+                return resp.get("prefix", "") + f"Erreur Blender : {resp.get('error')}"
+            made.append(resp.get("prefix", "") + str(resp.get("result", "")))
+        text = f"Recette « {objs and objs[0]['name'].rsplit(' ', 1)[0]} » construite ({len(objs)} pièces). " + \
+            " ".join(made)[:3000]
+        ev = await studio.preview()
+        if ev.get("error"):
+            return text + f"\n(aperçu indisponible : {ev['error']})"
+        return _with_image(text, ev)
     op = OPS.get(name)
     if not op or (op == "python" and not cfg().get("allow_python")):
         return f"Outil inconnu : {name}"
@@ -281,29 +452,28 @@ async def _execute(name: str, args: dict) -> Any:
         if ev.get("error"):
             text += f"\n(aperçu indisponible : {ev['error']})"
         elif ev.get("image") and not images and name != "blender_file":   # l'IA ne revoit que ce qu'elle a construit
-            try:
-                from PIL import Image
-                import io
-                im = Image.open(LIVE / Path(ev["image"]).name).convert("RGB")
-                buf = io.BytesIO()
-                im.save(buf, "JPEG", quality=80)
-                images = [base64.b64encode(buf.getvalue()).decode()]
-            except Exception:
-                pass
+            return _with_image(text, ev)
     return (text, images) if images else text
 
 
-async def ask_agent(text: str, source: str = "studio3d") -> str:
-    from .files import capabilities
-    model = cfg().get("model") or config.data["model"]
+def _with_image(text: str, ev: dict) -> Any:
+    """Joint l'aperçu à la réponse de l'outil : l'IA voit ce qu'elle vient de construire."""
     try:
-        sees = "vision" in await capabilities(model)
+        from PIL import Image
+        import io
+        im = Image.open(LIVE / Path(ev["image"]).name).convert("RGB")
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=80)
+        return text, [base64.b64encode(buf.getvalue()).decode()]
     except Exception:
-        sees = False
-    system = GUIDE.format(name=config.data.get("assistant_name", "Jarvis"))
-    return await agents.run(KEY, topic="3d", model=model, system=system, tools=agent_tools(), execute=_execute,
-                            text=text, conv_id="studio3d", source=source,
-                            max_rounds=int(cfg().get("max_rounds", 30)), sees_images=sees,
+        return text
+
+
+async def ask_agent(text: str, source: str = "studio3d") -> str:
+    model = cfg().get("model") or config.data["model"]
+    return await agents.run(KEY, topic="3d", model=model, system=system_prompt(), tools=agent_tools(),
+                            execute=_execute, text=text, conv_id="studio3d", source=source,
+                            max_rounds=int(cfg().get("max_rounds", 30)), sees_images=await sees_images(),
                             think=bool(cfg().get("think", False)))
 
 
@@ -320,21 +490,35 @@ TOOLS = [
                        "utiliser pour « modélise », « crée une scène 3D », « fais-moi un objet 3D ».",
         "parameters": {"type": "object", "properties": {
             "consigne": {"type": "string", "description": "Ce qu'il faut créer ou modifier, avec tous les détails"},
+            "continu": {"type": "boolean", "description": "true = mode objectif : l'IA 3D travaille en continu, cycle "
+                                                          "après cycle, jusqu'à un résultat abouti (grosse scène)"},
         }, "required": ["consigne"]}}},
 ]
 TOOL_NAMES = {t["function"]["name"] for t in TOOLS}
 
 
 def available() -> bool:
-    return bool(cfg().get("enabled", True)) and bool(find_blender())
+    """Unité 3D proposée si Blender est là, ou s'il peut s'installer tout seul (Linux/Windows x64)."""
+    if not cfg().get("enabled", True):
+        return False
+    if find_blender():
+        return True
+    import platform
+    return bool(cfg().get("auto_install", True)) and platform.machine().lower() in ("x86_64", "amd64")
 
 
 async def call_tool(name: str, args: dict[str, Any], ctx: dict | None = None, source: str = "api") -> str:
     if name != "studio3d_task":
         return "Outil inconnu."
-    if not find_blender():
+    if not available():
         return "Erreur : Blender n'est pas installé sur le serveur (l'unité 3D en a besoin)."
-    if not start_agent(str(args.get("consigne") or ""), source=source):
+    if args.get("continu"):
+        from . import goalmode
+        try:
+            goalmode.start(goalmode.UNIT_3D, str(args.get("consigne") or ""))
+        except ValueError as e:
+            return f"Erreur : {e}"
+    elif not start_agent(str(args.get("consigne") or ""), source=source):
         return "L'unité 3D travaille déjà sur une création : attends qu'elle ait fini (ou arrête-la dans le Studio)."
     if ctx is not None and source in ("client", "mobile"):
         ctx.setdefault("actions", []).append({"type": "open", "studio": "3d", "title": "Studio 3D"})
