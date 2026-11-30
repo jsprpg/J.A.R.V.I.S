@@ -930,7 +930,8 @@ VIEWS.models = async (root) => {
       <p class="muted small" style="margin-top:0">Sur une petite machine, le modèle passe l'essentiel de son temps à relire ses consignes et la liste de ses outils avant d'écrire le premier mot. Ces réglages lui évitent de recommencer à chaque question.</p>
       <div id="speed-stats" class="small mono" style="margin:10px 0 14px">Mesures…</div>
       <div class="grid g3 form">
-        <div class="field"><label class="check"><input type="checkbox" id="fast_intents" ${cfg.fast_intents !== false ? 'checked' : ''}> Réponses instantanées</label><span class="help">Heure, date, pause, morceau suivant, volume, minuteur, ouvrir une appli, itinéraire, musique : exécutés tout de suite, sans passer par l'IA.</span></div>
+        <div class="field"><label class="check"><input type="checkbox" id="fast_intents" ${cfg.fast_intents !== false ? 'checked' : ''}> Réponses instantanées</label><span class="help">Heure, date, calculs, météo, pause, morceau suivant, volume, minuteurs, alarmes et rappels, ouvrir une appli, itinéraire, musique : exécutés tout de suite, sans passer par l'IA.</span></div>
+        <label class="field">Ville pour la météo<input id="weather_city" value="${esc(cfg.weather_city || '')}" placeholder="ex. Lyon" maxlength="80"><span class="help">Pour « quel temps fait-il ? » sans ville. Seul ce nom est envoyé au service gratuit Open-Meteo. Vide : l'IA répond.</span></label>
         <div class="field"><label class="check"><input type="checkbox" id="warmup" ${cfg.warmup !== false ? 'checked' : ''}> Préchauffer au démarrage</label><span class="help">Le modèle est chargé et ses consignes préparées dès le démarrage : la première question ne paie pas ce temps.</span></div>
         <label class="field">Mode léger (liste d'outils réduite)<select id="light_tools"><option value="auto" ${!['on', 'off'].includes(cfg.light_tools) ? 'selected' : ''}>Automatique (selon le modèle)</option><option value="on" ${cfg.light_tools === 'on' ? 'selected' : ''}>Toujours</option><option value="off" ${cfg.light_tools === 'off' ? 'selected' : ''}>Jamais</option></select><span class="help">N'envoie que les outils utiles à la demande. Automatique : pour les modèles hybrides (granite4, qwen3.5…) et Llama 3, qui ne peuvent pas réutiliser la liste complète d'une question à l'autre.</span></label>
       </div>
@@ -1033,7 +1034,7 @@ VIEWS.models = async (root) => {
     showSpeed();
   });
   $('#save-speed').onclick = (e) => guard(e.currentTarget, async () => {
-    await api('/api/config', { method: 'PUT', json: { fast_intents: $('#fast_intents').checked, warmup: $('#warmup').checked, light_tools: $('#light_tools').value } });
+    await api('/api/config', { method: 'PUT', json: { fast_intents: $('#fast_intents').checked, warmup: $('#warmup').checked, light_tools: $('#light_tools').value, weather_city: $('#weather_city').value.trim() } });
     toast('Réglages de vitesse enregistrés', 'success');
   });
   $('#reset-prompt').onclick = () => ($('#system_prompt').value = cfg.default_system_prompt);
