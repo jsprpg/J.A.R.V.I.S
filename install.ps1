@@ -7,7 +7,8 @@
 #
 #  Variables d'environnement facultatives (installation sans questions) :
 #    JARVIS_MODEL, JARVIS_PORT, JARVIS_PASSWORD, JARVIS_PANEL (on/off),
-#    JARVIS_VOICE (on/off), JARVIS_WHISPER, JARVIS_OLLAMA_URL, JARVIS_YES=1
+#    JARVIS_VOICE (on/off), JARVIS_WHISPER, JARVIS_OLLAMA_URL, JARVIS_YES=1,
+#    JARVIS_BROWSER (off = sans navigateur pilote par l'IA)
 # =============================================================================
 $ErrorActionPreference = "Continue"
 $ProgressPreference = "SilentlyContinue"
@@ -202,6 +203,12 @@ function Install-Jarvis {
         Say "Installation de la voix (Whisper + Piper), patience..."
         & $py -m pip install --quiet --disable-pip-version-check -r (Join-Path $AppDir "server\requirements-voice.txt")
         if ($LASTEXITCODE -ne 0) { Warn "Voix incomplete : Jarvis fonctionnera en texte." }
+    }
+    if ($env:JARVIS_BROWSER -ne "off") {
+        Say "Navigateur pilote par l'IA (Playwright + Chromium, ~150 Mo)..."
+        & $py -m pip install --quiet --disable-pip-version-check -r (Join-Path $AppDir "server\requirements-browser.txt")
+        if ($LASTEXITCODE -eq 0) { & $py -m playwright install chromium --only-shell }
+        if ($LASTEXITCODE -ne 0) { Warn "Navigateur non installe : Jarvis utilisera read_url pour lire les pages." }
     }
     Ok "Environnement pret"
 

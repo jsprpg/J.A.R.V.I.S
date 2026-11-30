@@ -401,6 +401,13 @@ setup_python() {
     "$INSTALL_DIR/venv/bin/pip" install -q -r "$INSTALL_DIR/server/requirements-voice.txt" \
       || warn "Installation de la voix incomplète : Jarvis fonctionnera en texte."
   fi
+  if [[ "${JARVIS_BROWSER:-on}" != "off" ]]; then
+    # navigateur piloté par l'IA : Chromium lui-même est téléchargé par Jarvis (utilisateur du service) au démarrage
+    say "Navigateur piloté par l'IA (Playwright et bibliothèques de Chromium)…"
+    { "$INSTALL_DIR/venv/bin/pip" install -q -r "$INSTALL_DIR/server/requirements-browser.txt" \
+      && "$INSTALL_DIR/venv/bin/python" -m playwright install-deps chromium >/dev/null; } \
+      || warn "Navigateur non installé : Jarvis utilisera read_url pour lire les pages."
+  fi
   chown -R "$SERVICE_USER:$SERVICE_USER" "$DATA_DIR"
   ok "Environnement Python prêt"
 }
@@ -643,6 +650,10 @@ update_only() {
   if "$INSTALL_DIR/venv/bin/python" -c "import faster_whisper" 2>/dev/null; then
     "$INSTALL_DIR/venv/bin/pip" install -q --disable-pip-version-check -r "$INSTALL_DIR/server/requirements-voice.txt" \
       || warn "Mise à jour de la voix incomplète."
+  fi
+  if "$INSTALL_DIR/venv/bin/python" -c "import playwright" 2>/dev/null; then
+    "$INSTALL_DIR/venv/bin/pip" install -q --disable-pip-version-check -r "$INSTALL_DIR/server/requirements-browser.txt" \
+      || warn "Mise à jour du navigateur incomplète."
   fi
   # Unité 3D : Blender installé tout seul s'il manque (dans /opt/blender, avec ses bibliothèques système)
   if [[ "${BLENDER:-}" != "off" && "$(uname -m)" == "x86_64" && ! -x /opt/blender/blender ]]      && ! ls "$DATA_DIR"/blender/blender-*/blender >/dev/null 2>&1; then
