@@ -230,6 +230,9 @@ APPS_RE = (r"\b(itin[ée]raire|emm[eè]ne[- ]moi|guide[- ]moi|navigation|gps|goo
            r"(mets|joue|lance)[- ](moi )?(de la musique|la chanson|le morceau|l'album|la playlist|du )|"
            r"musique suivante|chanson suivante|morceau suivant|pause la musique|mets en pause|reprends la musique|"
            r"monte le son|baisse le son|coupe le son|volume)\b")
+# Notifications reçues sur le téléphone (outil device_notifications de l'appli Android, lecture seule)
+NOTIF_RE = (r"\b(notifs?|notifications?|qui m'a (écrit|envoy[ée]|appel[ée])|re[çc]u (un|des|de) (messages?|"
+            r"mails?|e-mails?|sms|textos?)|nouveaux messages|mes messages|derniers? messages?)\b")
 LOCAL_3D_RE = r"\b(mon blender|sur mon pc|en local|sur ce pc|dans blender sur|chez moi)\b"
 WEB_ROUTE = ("web_search",)
 URL_ROUTE = ("read_url",)
@@ -300,6 +303,7 @@ FILES_RE = (r"\b(fichiers?|documents?|pdf|pi[eè]ces? jointes?|vid[ée]os?|trans
 LIGHT_GROUPS = [
     (TIMER_RE, ("timer_",)),
     (APPS_RE, ("app_action", "device_")),
+    (NOTIF_RE, ("device_notifications",)),
     (CODE_RE, ("code_",)),
     (BLENDER_RE, ("studio3d_", "blender_")),
     (DISPLAY_RE, ("open_tab", "close_tabs")),

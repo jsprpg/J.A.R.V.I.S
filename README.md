@@ -310,6 +310,9 @@ Jarvis existe aussi sur votre téléphone Android. On y retrouve la boule animé
 - **Joindre** : le trombone propose une photo, l'appareil photo ou un fichier. Jarvis le lit comme sur le panel.
 - **Affichage** : « montre-moi la vidéo de… » ouvre la vidéo dans l'application. Les pages web s'ouvrent dans le navigateur du téléphone.
 - **Mises à jour** : quand le serveur propose une APK plus récente, l'application affiche **Nouvelle version → Installer**.
+- **Notifications appli fermée** (Réglages ⋮, désactivé par défaut) : les minuteurs sonnent (boutons **Arrêter** / **+5 min**), et « Tâche terminée », « Validation demandée » ou le résultat d'une consigne programmée s'affichent, même appli fermée. Une petite notification discrète « Jarvis veille » reste alors présente : c'est elle qui garde la connexion au serveur, sans services Google. Quand l'appli est à l'écran, c'est elle qui sonne (pas de doublon). Sur certains téléphones (Xiaomi, Huawei…), retirez Jarvis de l'optimisation de batterie pour qu'Android ne coupe pas cette veille.
+- **Partager vers Jarvis** : depuis n'importe quelle appli, **Partager → Jarvis**. Un texte ou un lien arrive dans la zone de saisie ; une photo, un PDF ou un autre fichier est envoyé au serveur et joint au prochain message.
+- **Lire mes notifications** (Réglages ⋮ → **Autoriser**, puis activer Jarvis dans l'écran Android) : « ai-je reçu des messages ? », « que m'a écrit Marie ? ». Jarvis garde seulement les 50 dernières notifications, en mémoire (rien sur le disque), et ne les lit que si vous le demandez. Il ne répond jamais lui-même à un message.
 - **Réseau** : le téléphone doit être sur le même Wi-Fi que le serveur. Depuis l'extérieur, utilisez une adresse publique HTTPS (reverse-proxy) ou un VPN, par exemple Tailscale ou WireGuard.
 
 **Compiler l'APK** (sur le PC de développement : Node.js, JDK 21, SDK Android 35)
