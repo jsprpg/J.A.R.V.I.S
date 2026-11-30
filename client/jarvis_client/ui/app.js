@@ -162,6 +162,28 @@ Object.assign(window.jarvis, {
   },
   timerStopped(id) { const el = rings[id]; if (el) { el.remove(); delete rings[id]; } },
 });
+// ---- accord de l'utilisateur avant de modifier ses fichiers (renommer, déplacer, Corbeille)
+const confirms = {};
+Object.assign(window.jarvis, {
+  askConfirm(id, question, detail) {
+    const el = document.createElement('div');
+    el.className = 'confirm';
+    el.innerHTML = '<div class="confirm-box" role="alertdialog" aria-modal="true"><h3>Jarvis demande votre accord</h3>' +
+      '<p class="confirm-q"></p><p class="confirm-d"></p><div class="confirm-actions">' +
+      '<button type="button" class="btn" data-no>Annuler</button>' +
+      '<button type="button" class="btn primary" data-yes>Confirmer</button></div></div>';
+    el.querySelector('.confirm-q').textContent = question;
+    el.querySelector('.confirm-d').textContent = detail || '';
+    const answer = (ok) => { api() && api().confirm_answer(id, ok); jarvis.closeConfirm(id); };
+    el.querySelector('[data-yes]').onclick = () => answer(true);
+    el.querySelector('[data-no]').onclick = () => answer(false);
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); answer(false); } });
+    document.body.appendChild(el);
+    confirms[id] = el;
+    el.querySelector('[data-no]').focus();             // Entrée par réflexe = Annuler, jamais Confirmer
+  },
+  closeConfirm(id) { const el = confirms[id]; if (el) { el.remove(); delete confirms[id]; } },
+});
 $('#update-go').onclick = () => { $('#update-go').disabled = true; jarvis.updateProgress(0, 'Téléchargement de la mise à jour…'); api().install_update(); };
 $('#update-close').onclick = () => $('#update-bar').classList.add('hidden');
 $('#update-check').onclick = async () => {

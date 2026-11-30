@@ -6,6 +6,10 @@ Deux familles d'outils :
   logiciel PC ou l'appli Android l'ouvre dans la bonne application à la fin de la réponse (action « launch »).
 - device_open_app, device_list_apps, device_media : exécutés par l'appareil lui-même (outils déclarés par le
   client), avec un résultat renvoyé au modèle — ouvrir n'importe quelle appli installée, piloter la lecture.
+  Le logiciel PC déclare en plus device_screenshot (regarder l'écran sur demande : la capture est montrée au modèle)
+  et device_file_* (chercher, lister, ouvrir, renommer, déplacer, mettre à la Corbeille les fichiers de
+  l'utilisateur, avec son accord à l'écran) : définis dans client/jarvis_client (devicectl.py, fileops.py), pas ici,
+  car l'appli Android ne les exécute pas.
 
 Sécurité : un appel, un SMS, un WhatsApp ou un e-mail est seulement PRÉPARÉ (numéroteur ou message pré-rempli) :
 c'est l'utilisateur qui appuie sur Appeler / Envoyer.

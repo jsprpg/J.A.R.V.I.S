@@ -197,3 +197,13 @@ body.drop-viewer { box-shadow: none; }
 .ring-box .ring-text span { color: #8fa3c0; font-size: 12.5px; }
 @keyframes ring-shake { 25% { transform: rotate(-12deg); } 75% { transform: rotate(12deg); } }
 .ring-box .btn, .ring-box .btn.primary { width: auto; margin: 0; padding: 5px 10px; font-size: 12px; }
+
+/* Accord de l'utilisateur avant de modifier ses fichiers */
+.confirm { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px; background: rgba(2, 5, 10, 0.7); backdrop-filter: blur(3px); }
+.confirm-box { width: min(420px, 100%); background: var(--surface-2); border: 1px solid rgba(34, 211, 238, .6); border-radius: 14px; padding: 14px 16px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .55), 0 0 20px rgba(34, 211, 238, .2); }
+.confirm-box h3 { margin: 0 0 8px; }
+.confirm-q { margin: 0 0 6px; font-size: 15px; color: var(--text); overflow-wrap: anywhere; }
+.confirm-d { margin: 0; font-size: 12px; color: var(--muted); font-family: Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.confirm-actions .btn, .confirm-actions .btn.primary { width: auto; margin: 0; }

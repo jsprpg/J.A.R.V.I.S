@@ -285,6 +285,13 @@ Tout est rangé dans `Documents\Jarvis 3D` (projets `.blend`, `Rendus`, `Exports
 - **Sécurité** : Blender s'ouvre sans exécuter les scripts contenus dans les fichiers `.blend`. L'option *Autoriser Jarvis à écrire du code Python dans Blender* est désactivée par défaut. Même activée, ce code n'a accès qu'à `bpy`, `bmesh`, `mathutils`, `math` et `random` : ni fichiers, ni système, ni réseau.
 - **Qualité** : elle dépend du modèle choisi. Un modèle de 12 milliards de paramètres construit des objets simples mais se trompe parfois de place ; corrigez-le en parlant (« mets les yeux sur la tête »). Un modèle plus grand donne de meilleures constructions.
 
+### Votre écran et vos fichiers
+
+- **Regarder l'écran** : « regarde mon écran », « qu'est-ce qui ne va pas sur mon écran ? », « aide-moi avec cette fenêtre ». Le logiciel capture l'écran principal (ou la fenêtre active), la réduit à 1280 px et la montre au modèle, qui décrit ce qu'il voit. La capture n'est faite **que sur votre demande**. Il faut un modèle avec vision (gemma4, par exemple) ; sinon Jarvis le dit.
+- **Fichiers** : « cherche le fichier facture EDF », « qu'y a-t-il dans mes téléchargements ? », « ouvre le CV », « renomme scan001 en carte grise », « range ces photos dans un nouveau dossier », « mets ce fichier à la corbeille ». La recherche parcourt le Bureau, les Documents, les Téléchargements, les Images, les Vidéos et la Musique, avec une limite de 25 résultats et de 6 secondes.
+- **Votre accord d'abord** : renommer, déplacer ou mettre à la Corbeille ouvre une boîte **Confirmer / Annuler** dans le logiciel. Sans réponse au bout de 2 minutes, ou si vous cliquez sur la boule, rien n'est fait. Jarvis ne supprime jamais définitivement : « supprimer » envoie à la **Corbeille de Windows**, et rien n'est écrasé.
+- **Zones interdites** : les dossiers système (Windows, Program Files, ProgramData, AppData, Corbeille) sont refusés, même en lecture. Rien n'est modifié hors de votre profil, ni dans ses dossiers cachés ou principaux. Jarvis n'ouvre pas les programmes ni les scripts (.exe, .bat, .ps1…).
+
 ---
 
 ## 3 bis. Application Android
@@ -338,7 +345,7 @@ Depuis l'application Android ou depuis `Jarvis.exe`, Jarvis agit avec les applic
 **Appels et messages** : Jarvis ne les envoie jamais lui-même. Il prépare l'appel, le SMS, le message WhatsApp ou l'e-mail, puis **c'est vous qui appuyez sur Appeler ou Envoyer**.
 
 - Le panel web n'a pas accès aux applications de l'appareil : ces commandes passent par l'application Android ou par le logiciel PC.
-- Sur PC, les applications sont celles du menu Démarrer. Les liens (Maps, YouTube Music…) s'ouvrent dans l'application associée, sinon dans le navigateur.
+- Sur PC, les applications sont celles du menu Démarrer. Les liens (Maps, YouTube Music…) s'ouvrent dans l'application associée, sinon dans le navigateur. Un cran de volume vaut environ 6 % (3 pressions de la touche volume de Windows).
 - Sur Android, l'application doit être à jour (version 1.2.0 ou plus) pour ouvrir les autres applications.
 
 ---
