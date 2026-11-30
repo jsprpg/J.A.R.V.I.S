@@ -142,7 +142,7 @@ class TaskUnit:
     def __init__(self, slug: str):
         self.slug = slug
         self.key, self.topic = "task:" + slug, "tasks"
-        self.label = "générale"
+        self.label = "de fond"
         self.dir = DATA_DIR / "tasks" / slug
 
     def plan_get(self) -> str:
