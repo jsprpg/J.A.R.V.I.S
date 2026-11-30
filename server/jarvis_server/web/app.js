@@ -78,7 +78,7 @@ const SOURCE_LABELS = {
   client: 'Client PC', panel: 'Panel web', api: 'API', report: 'Rapports', email: 'E-mail', discord: 'Discord',
   whatsapp: 'WhatsApp', instagram: 'Instagram', messenger: 'Messenger', telegram: 'Telegram', slack: 'Slack',
   webhook: 'Webhook', system: 'Système', mail_report: 'Rapport des e-mails', analyse: 'Analyses d’e-mails',
-  files: 'Lecture de fichiers', mobile: 'Appli mobile',
+  files: 'Lecture de fichiers', mobile: 'Appli mobile', briefing: 'Briefing du matin', memoire: 'Mémoire automatique',
 };
 
 // ---------------------------------------------------------------- API
@@ -1511,12 +1511,20 @@ VIEWS.history = async (root) => {
 
 // ---------------------------------------------------------------- mémoire
 VIEWS.memory = async (root) => {
-  const mems = await api('/api/memories');
-  root.innerHTML = head('Mémoire à long terme', 'Ce que Jarvis sait de vous. Il l’enrichit lui-même quand vous lui dites « souviens-toi que… ».') + `
+  const [mems, cfg] = await Promise.all([api('/api/memories'), api('/api/config')]);
+  const autoCount = mems.filter((m) => m.auto).length;
+  const autoOn = (cfg.memory_auto || {}).enabled !== false;
+  root.innerHTML = head('Mémoire à long terme', 'Ce que Jarvis sait de vous. Il l’enrichit quand vous lui dites « souviens-toi que… » et, avec la mémoire automatique, retient seul après vos conversations les faits durables (proches, habitudes, préférences, projets, lieux) — jamais vos mots de passe, codes ou numéros, ni le contenu de vos e-mails. Les faits marqués « auto » ont été appris seuls.',
+    `<label class="check" title="Relecture des conversations quand Jarvis est inactif depuis quelques minutes"><input type="checkbox" id="mem-auto" ${autoOn ? 'checked' : ''}> Mémoire automatique</label>${autoCount ? `<button class="btn danger" id="mem-forget-auto">${icon('trash')}Oublier les faits automatiques (${autoCount})</button>` : ''}`) + `
     <div class="card"><form class="row" id="mem-form"><input id="mem-fact" placeholder="Ex. : Je m’appelle Tony, je préfère être appelé « monsieur »." style="flex:1"><button class="btn primary">${icon('plus')}Ajouter</button></form></div>
-    <div class="card">${mems.length ? `<table><tbody>${mems.slice().reverse().map((m) => `<tr><td>${esc(m.fact)}</td><td class="mono small muted" style="white-space:nowrap">${esc(m.created.slice(0, 10))}</td><td style="text-align:right"><button class="btn sm danger" data-delm="${m.id}">Oublier</button></td></tr>`).join('')}</tbody></table>` : '<div class="list-empty">Aucun souvenir.</div>'}</div>`;
+    <div class="card">${mems.length ? `<table><tbody>${mems.slice().reverse().map((m) => `<tr><td>${esc(m.fact)}${m.auto ? ' <span class="badge accent" title="Appris seul par Jarvis">auto</span>' : ''}</td><td class="mono small muted" style="white-space:nowrap" title="${m.updated ? 'Mis à jour le ' + esc(m.updated.slice(0, 10)) : ''}">${esc((m.updated || m.created).slice(0, 10))}</td><td style="text-align:right"><button class="btn sm danger" data-delm="${m.id}">Oublier</button></td></tr>`).join('')}</tbody></table>` : '<div class="list-empty">Aucun souvenir.</div>'}</div>`;
   $('#mem-form').onsubmit = (e) => { e.preventDefault(); const f = $('#mem-fact').value.trim(); if (f) guard(null, async () => { await api('/api/memories', { json: { fact: f } }); route(); }); };
   $$('[data-delm]').forEach((b) => (b.onclick = () => guard(b, async () => { await api('/api/memories/' + b.dataset.delm, { method: 'DELETE' }); route(); })));
+  $('#mem-auto').onchange = (e) => guard(null, async () => {
+    await api('/api/config', { method: 'PUT', json: { memory_auto: { enabled: e.target.checked } } });
+    toast(e.target.checked ? 'Mémoire automatique activée' : 'Mémoire automatique désactivée', 'success');
+  });
+  if ($('#mem-forget-auto')) $('#mem-forget-auto').onclick = (e) => { if (confirm('Oublier tous les faits appris seuls par Jarvis ? Les souvenirs ajoutés à la main restent.')) guard(e.currentTarget, async () => { await api('/api/memories/forget-auto', { method: 'POST', json: {} }); route(); }); };
 };
 
 // ---------------------------------------------------------------- client PC
@@ -1909,6 +1917,7 @@ VIEWS.settings = async (root) => {
       <div class="row small muted" style="margin-top:10px">${Object.values(voices.engines).map((e) => `<span class="badge ${e.installed ? (e.local ? 'good' : 'warn') : ''}">${esc(e.label)}${e.installed ? '' : ' — non installé'}</span>`).join('')}</div>
     </div>
     ${webCard(cfg.web || {})}
+    ${initiativesCard(cfg)}
     ${unitsCard(cfg)}
     <div class="card"><div class="card-head"><h2>Mot de passe du panel</h2></div>
       <form class="grid g3 form" id="pw-form"><input type="password" id="pw-cur" placeholder="Mot de passe actuel" autocomplete="current-password"><input type="password" id="pw-new" placeholder="Nouveau mot de passe" autocomplete="new-password"><button class="btn primary">Changer</button></form></div>`;
@@ -1946,6 +1955,7 @@ VIEWS.settings = async (root) => {
   });
   $('#pw-form').onsubmit = (e) => { e.preventDefault(); guard(null, async () => { await api('/api/auth/password', { method: 'PUT', json: { current: $('#pw-cur').value, new: $('#pw-new').value } }); toast('Mot de passe modifié', 'success'); e.target.reset(); }); };
   bindWebCard(root);
+  bindInitiativesCard(root);
   bindUnitsCard(root, cfg);
 };
 
@@ -2034,6 +2044,45 @@ function bindWebCard(root) {
   });
   $('#web-test').onclick = run;
   $('#web-q').onkeydown = (e) => { if (e.key === 'Enter') run(); };
+}
+
+// Initiatives : briefing du matin (heure, jours, ville pour la météo) et échéances repérées dans le courrier
+function initiativesCard(cfg) {
+  const b = (cfg.initiatives || {}).briefing || {};
+  const days = b.days && b.days.length ? b.days : [0, 1, 2, 3, 4, 5, 6];
+  return `<div class="card" id="init-card"><div class="card-head"><h2>Initiatives</h2><button class="btn" id="init-test" title="Enregistre puis prépare et annonce le briefing tout de suite">${icon('speaker')}Tester maintenant</button><button class="btn primary" id="save-init">Enregistrer</button></div>
+    <p class="help">Jarvis prend la parole de lui-même. Le briefing du matin rassemble votre agenda du jour (Google, Outlook), la météo (recherche web), les e-mails importants et les échéances repérées par le rapport des e-mails, ainsi que les minuteurs et rappels du jour. Il est dit à voix haute sur le PC et le téléphone, et gardé dans l’Historique. Une tâche de fond bloquée est aussi annoncée.</p>
+    <div class="grid g3 form">
+      <label class="check"><input type="checkbox" id="init-on" ${b.enabled ? 'checked' : ''}> Briefing du matin</label>
+      <label class="field">Heure<input type="time" id="init-time" value="${esc(b.time || '07:30')}"></label>
+      <label class="field">Ville pour la météo<input id="init-city" value="${esc(b.city || '')}" placeholder="Ex. : Lorient"><span class="help">Vide = pas de météo.</span></label>
+    </div>
+    <div class="row" id="init-days" style="margin-top:12px;flex-wrap:wrap">${JOURS_FR.map((j, i) => `<label class="check"><input type="checkbox" value="${i}" ${days.includes(i) ? 'checked' : ''}> ${j}</label>`).join('')}</div>
+    <div id="init-info" class="small muted" style="margin-top:12px"></div>
+    <div id="init-last" style="margin-top:10px"></div></div>`;
+}
+function bindInitiativesCard(root) {
+  if (!$('#init-card', root)) return;
+  const ddmm = (d) => d.split('-').reverse().slice(0, 2).join('/');
+  const show = (o) => {
+    const lines = [o.next_run ? `Prochain briefing : ${esc(dlong(o.next_run))}` : 'Briefing du matin désactivé.'];
+    if (o.deadlines.length) lines.push('Échéances repérées dans le courrier : ' + o.deadlines.slice(0, 8).map((d) => `${ddmm(d.date)} — ${esc(d.what || d.subject)}`).join(' · '));
+    if (o.memory) lines.push(`Mémoire automatique : ${o.memory.enabled ? 'activée' : 'désactivée'}${o.memory.pending ? ` · ${o.memory.pending} conversation(s) à relire au calme` : ''}${o.memory.last_result ? ` · dernière relecture : ${esc(o.memory.last_result)}` : ''}`);
+    $('#init-info', root).innerHTML = lines.join('<br>');
+    $('#init-last', root).innerHTML = o.last ? `<div class="small muted">Dernier briefing — ${esc(dlong(o.last.at))}</div><p style="margin:6px 0 0">${esc(o.last.text)}</p>` : '';
+  };
+  const load = () => api('/api/initiatives').then(show).catch(() => {});
+  const save = () => api('/api/config', { method: 'PUT', json: { initiatives: { briefing: {
+    enabled: $('#init-on').checked, time: $('#init-time').value || '07:30', city: $('#init-city').value.trim(),
+    days: $$('#init-days input', root).filter((c) => c.checked).map((c) => +c.value) } } } });
+  load();
+  $('#save-init', root).onclick = (e) => guard(e.currentTarget, async () => { await save(); toast('Enregistré', 'success'); load(); });
+  $('#init-test', root).onclick = (e) => guard(e.currentTarget, async () => {
+    await save();
+    toast('Briefing en préparation (agenda, météo, e-mails)…');
+    await api('/api/initiatives/briefing/test', { method: 'POST', json: {} });
+    load();
+  });
 }
 
 // ---------------------------------------------------------------- démarrage

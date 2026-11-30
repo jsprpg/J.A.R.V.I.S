@@ -82,6 +82,19 @@ DEFAULTS: dict[str, Any] = {
     "timers": {
         "notify": [],                 # intégrations prévenues quand un minuteur sonne (Discord, Telegram…)
     },
+    "memory_auto": {                  # mémoire automatique : faits durables retenus seuls après les conversations
+        "enabled": True,
+        "idle_minutes": 3,            # relecture seulement après ce temps sans question (jamais pendant une conversation)
+    },
+    "initiatives": {
+        "briefing": {                 # briefing du matin, annoncé sur le PC et le téléphone
+            "enabled": False,
+            "time": "07:30",
+            "days": [0, 1, 2, 3, 4, 5, 6],   # 0 = lundi
+            "city": "",               # ville pour la météo (vide = pas de météo)
+            "last_auto": "",
+        },
+    },
     "code": {                         # unité de code : projets dans data/code/
         "model": "",                  # vide = modèle de Jarvis
         "exec_timeout": 60,           # durée maximale d'une commande (l'exécution s'active projet par projet)

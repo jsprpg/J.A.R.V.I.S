@@ -196,7 +196,15 @@ Pensez à augmenter `__version__` (dans `server/jarvis_server/__init__.py` et `c
   - création de **modèles personnalisés** (équivalent d'un Modelfile).
 - **Intégrations** : ajout, test, activation et désactivation des comptes (voir ci-dessous).
 - **Rapports** : planification (heure, résumé IA, envoi par e-mail, Discord, Telegram, etc.), génération manuelle, export Markdown.
-- **Historique**, **Mémoire** (« Jarvis, souviens-toi que… »), **Client PC** (jetons, téléchargement de l'exe), **Journal**, **Paramètres** (nom, langue, URL d'Ollama, Whisper, choix de la voix avec écoute, vitesse, hauteur, mot de passe).
+- **Historique**, **Mémoire** (« Jarvis, souviens-toi que… »), **Client PC** (jetons, téléchargement de l'exe), **Journal**, **Paramètres** (nom, langue, URL d'Ollama, Whisper, choix de la voix avec écoute, vitesse, hauteur, initiatives, mot de passe).
+
+### Mémoire automatique
+
+Jarvis retient aussi **tout seul** les faits durables qu'on lui confie en passant : proches (« ma sœur Camille… »), habitudes, préférences (y compris sur sa façon de répondre), projets, lieux, travail. Activée par défaut, elle se coupe d'une case sur la page **Mémoire**, où les faits appris seuls portent la marque **auto** et se suppriment un par un ou d'un coup (un fait supprimé n'est pas réappris tout seul).
+
+- **Quand** : seulement au calme, quand Jarvis n'a reçu aucune question depuis 3 minutes (`memory_auto.idle_minutes`), une conversation à la fois ; une nouvelle question interrompt la relecture, qui reprend plus tard. Sur une petite machine, elle ne ralentit donc jamais une réponse.
+- **Comment** : le modèle relit les nouveaux messages de l'utilisateur et répond en JSON structuré ; chaque fait est comparé aux souvenirs existants (pas de doublon, et un fait qui change — déménagement, nouveau travail — remplace l'ancien).
+- **Jamais retenu** : mots de passe, codes, numéros de carte, IBAN, jetons, numéros de téléphone (consigne au modèle **et** filtre), ni le contenu des e-mails, messages, pages ou fichiers lus par Jarvis (seuls les messages de l'utilisateur sont relus), ni les informations sensibles sur d'autres personnes. Les messageries (Discord, WhatsApp…) et les webhooks, où d'autres personnes écrivent, ne sont jamais relus.
 
 ---
 
@@ -350,6 +358,14 @@ Jarvis programme des **minuteurs** (« mets un minuteur de 10 minutes pour les p
 - **Où ça sonne** : dans le logiciel PC (bandeau, carillon, puis la voix de Jarvis), dans l'appli Android quand elle est ouverte (son et vibration) et dans le panel, sur n'importe quelle page. Les boutons **Arrêter** et **+5 min** sont disponibles partout.
 - **Page Minuteurs du panel** : création (durée, heure et date, jours de la semaine), liste avec le compte à rebours, pause, annulation, et choix des intégrations à prévenir en plus (Discord, Telegram, e-mail…).
 - **Fiabilité** : les minuteurs sont enregistrés dans `data/timers.json`. Après un redémarrage du serveur, un minuteur arrivé à échéance pendant l'arrêt sonne au retour. Une sonnerie oubliée s'éteint seule au bout de 5 minutes.
+
+### Initiatives : briefing du matin
+
+Jarvis peut prendre la parole de lui-même. Le **briefing du matin** (panel → Paramètres → **Initiatives** : activé ou non, heure, jours, ville pour la météo) rassemble l'agenda du jour (Google, Outlook), la météo (recherche web), les e-mails importants des dernières 24 h (rapport des e-mails), les **échéances** repérées dans le courrier et les minuteurs et rappels du jour. Le modèle en fait quelques phrases, dites à voix haute sur le PC et le téléphone et gardées dans l'Historique. Le bouton **Tester maintenant** l'annonce tout de suite.
+
+- **Échéances** : en triant le courrier, Jarvis note les dates limites (facture à payer, rendez-vous, délai de réponse) dans `data/deadlines.json` ; le briefing les rappelle pendant la semaine qui précède.
+- **Serveur éteint à l'heure prévue** : le briefing est rattrapé dans les 2 h qui suivent, sinon il attend le lendemain. Sans Ollama, une version simple (sans IA) est annoncée.
+- Une **tâche de fond bloquée** (trois cycles en erreur ou sans progrès) est annoncée de la même façon (« Tâche bloquée »).
 
 ## 3 quater. Studio : unités de code et de 3D sur le serveur
 

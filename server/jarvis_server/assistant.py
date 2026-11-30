@@ -8,7 +8,7 @@ import time
 from datetime import date, datetime
 from typing import Any
 
-from . import apps, codeunit, display, fastpath, files as fileslib, llm, studio3d, timers, websearch
+from . import apps, codeunit, display, fastpath, files as fileslib, llm, memauto, studio3d, timers, websearch
 from .config import DATA_DIR, config
 from .db import db
 from .integrations import manager
@@ -498,6 +498,7 @@ class Assistant:
                   client_call: Any = None, on_text: Any = None) -> dict[str, Any]:
         """on_text(texte) : reçoit la réponse au fil de l'écriture (voix en continu, /api/chat/stream)."""
         conversation_id = conversation_id or secrets.token_hex(8)
+        memauto.touch()                  # mémoire automatique : s'efface devant la conversation
         with_tools = allow_tools and config.data.get("tools_enabled", True)
         model = config.data["model"]
 
@@ -526,6 +527,7 @@ class Assistant:
         if not files and not images:
             fast = await fastpath.answer(text, source, ctx, client_names, client_call, bool(with_tools))
             if fast:                     # ordre simple : réponse immédiate, sans passer par l'IA
+                memauto.release()
                 if on_text:
                     on_text(fast["reply"])
                 db.add_message(conversation_id, source, "user", text)
@@ -675,6 +677,7 @@ class Assistant:
         _live_put(conversation_id, system, messages[1:] + [{"role": "assistant", "content": reply}],
                   [t["function"]["name"] for t in tools or []])
         db.add_message(conversation_id, source, "assistant", reply)
+        memauto.note(conversation_id, source)   # relue plus tard, au calme, pour retenir les faits durables
         usage["total_tokens"] = usage["prompt_tokens"] + usage["completion_tokens"]
         return {"reply": reply, "conversation_id": conversation_id, "usage": usage,
                 "tools_used": tools_used, "model": model, "actions": ctx["actions"][:8]}
