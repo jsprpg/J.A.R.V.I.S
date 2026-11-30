@@ -26,6 +26,7 @@
         <button class="ib" id="proj-menu" title="Réglages du projet">⋯</button>
       </div>
       <div class="proj-desc muted small" id="proj-desc"></div>
+      <div class="graph-info small" id="graph-info"></div>
       <div class="tree-tools">
         <button class="ib" id="f-new" title="Nouveau fichier">＋ fichier</button>
         <button class="ib" id="d-new" title="Nouveau dossier">＋ dossier</button>
@@ -56,6 +57,7 @@
       <div class="term" id="term">
         <div class="term-head">
           <button class="exec-btn" id="exec-toggle"></button>
+          <span class="sb-chip" id="sb-chip" title="Environnement Linux clos du projet"></span>
           <input id="term-cmd" placeholder="Commande, ex. python main.py" spellcheck="false">
           <button class="btn" id="term-run">▶ Lancer</button>
           <button class="btn danger hidden" id="term-stop">■ Arrêter</button>
@@ -65,7 +67,12 @@
       </div>
     </section>
 
-    <aside class="chat" id="code-chat"></aside>
+    <aside class="chat-col">
+      <div class="chat-tabs"><button data-tab="chat" class="on">Discussion</button><button data-tab="goal">Objectif <span id="goal-badge"></span></button>
+        <span class="spacer"></span><label class="small muted chk" title="Réflexion du modèle affichée en direct (plus lent)"><input type="checkbox" id="think-toggle"> réflexion</label></div>
+      <div class="chat" id="code-chat"></div>
+      <div class="goal hidden" id="goal-panel"></div>
+    </aside>
   </main>
 
   <!-- ===================== UNITÉ 3D ===================== -->

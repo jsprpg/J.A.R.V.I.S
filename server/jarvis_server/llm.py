@@ -202,6 +202,71 @@ async def chat(messages: list[dict], tools: list[dict] | None = None, model: str
         raise
 
 
+async def chat_stream(messages: list[dict], tools: list[dict] | None = None, model: str | None = None,
+                      options: dict | None = None, think: bool | None = None, on_delta=None) -> dict[str, Any]:
+    """Comme chat(), mais en flux : on_delta(kind, texte) reçoit la réflexion (« think ») et la réponse (« text »)
+    au fil de l'écriture. Renvoie la même forme que chat() : message complet (contenu, réflexion, appels d'outils)."""
+    payload: dict[str, Any] = {
+        "model": model or config.data["model"], "messages": messages, "stream": True,
+        "keep_alive": config.data.get("keep_alive", "10m"),
+        "options": {**config.data.get("options", {}), **(options or {})},
+    }
+    if tools:
+        payload["tools"] = tools
+    if think is not None:
+        payload["think"] = think_value(payload["model"], think)
+    for attempt in range(3):
+        content, thinking, calls, last = [], [], [], {}
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10)) as client:
+                async with client.stream("POST", _base() + "/api/chat", json=payload) as r:
+                    if r.status_code >= 400:
+                        body = (await r.aread()).decode("utf-8", "replace")
+                        try:
+                            msg = json.loads(body).get("error", body)
+                        except ValueError:
+                            msg = body
+                        raise OllamaError(msg)
+                    async for line in r.aiter_lines():
+                        if not line.strip():
+                            continue
+                        chunk = json.loads(line)
+                        if chunk.get("error"):
+                            raise OllamaError(chunk["error"])
+                        m = chunk.get("message") or {}
+                        if m.get("thinking"):
+                            thinking.append(m["thinking"])
+                            if on_delta:
+                                await on_delta("think", m["thinking"])
+                        if m.get("content"):
+                            content.append(m["content"])
+                            if on_delta:
+                                await on_delta("text", m["content"])
+                        if m.get("tool_calls"):
+                            calls.extend(m["tool_calls"])
+                        if chunk.get("done"):
+                            last = chunk
+        except httpx.HTTPError as e:
+            raise OllamaError(f"Ollama injoignable ({_base()}) : {e}") from e
+        except OllamaError as e:
+            msg = str(e)
+            if attempt < 2 and "does not support thinking" in msg and "think" in payload:
+                payload.pop("think")
+                continue
+            if attempt < 2 and "does not support tools" in msg and "tools" in payload:
+                payload.pop("tools")
+                continue
+            raise
+        message = {"role": "assistant", "content": "".join(content)}
+        if thinking:
+            message["thinking"] = "".join(thinking)
+        if calls:
+            message["tool_calls"] = calls
+        return {**{k: v for k, v in last.items() if k != "message"}, "message": message,
+                "model": last.get("model", payload["model"])}
+    raise OllamaError("Réponse impossible du modèle.")
+
+
 async def _retry(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         return await _request("POST", "/api/chat", timeout=600, json=payload)

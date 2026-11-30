@@ -12,3 +12,5 @@ openpyxl>=3.1           # Excel
 python-pptx>=1.0        # PowerPoint
 yt-dlp[default]>=2025.11  # vidéos YouTube, Vimeo, TikTok... (avec le solveur EJS)
 av>=12                  # audio/vidéo : son et images clés
+# Unité de code : graphe de connaissances des gros projets (analyse locale du code)
+graphifyy>=0.9.123

@@ -34,7 +34,7 @@ from .db import db
 ROOT = DATA_DIR / "code"
 META = ROOT / ".projects.json"
 TRASH = ".jarvis-trash"
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", TRASH, ".mypy_cache", ".pytest_cache",
+SKIP_DIRS = {".git", ".jarvis", "node_modules", "__pycache__", ".venv", "venv", TRASH, ".mypy_cache", ".pytest_cache",
              "dist", "build", ".idea", ".vscode"}
 MAX_FILE = 1_000_000            # 1 Mo par fichier texte
 MAX_TREE = 2000
@@ -225,6 +225,20 @@ def write(slug: str, rel: str, content: str, by: str = "user", animate: bool = F
     return rel
 
 
+def _fuzzy_window(text: str, old: str) -> tuple[int, int] | None:
+    """Lignes du fichier égales à l'extrait, espaces de début/fin de ligne ignorés ; None si absent ou ambigu."""
+    want = [ln.strip() for ln in old.strip("\n").split("\n")]
+    while want and not want[0]:
+        want.pop(0)
+    while want and not want[-1]:
+        want.pop()
+    if not want:
+        return None
+    have = [ln.strip() for ln in text.split("\n")]
+    hits = [i for i in range(len(have) - len(want) + 1) if have[i:i + len(want)] == want]
+    return (hits[0], hits[0] + len(want)) if len(hits) == 1 else None
+
+
 def edit(slug: str, rel: str, old: str, new: str, by: str = "ai") -> tuple[str, int]:
     text, rel = read(slug, rel)
     old = str(old or "")
@@ -238,7 +252,16 @@ def edit(slug: str, rel: str, old: str, new: str, by: str = "ai") -> tuple[str, 
             text, old = norm, old.replace("\r\n", "\n")
             count = 1
         else:
-            raise CodeError("Texte à remplacer introuvable : relis le fichier (code_read) et copie l'extrait exact.")
+            # tolérance des petits modèles : mêmes lignes, indentation ou espaces différents (une seule place)
+            window = _fuzzy_window(norm, old.replace("\r\n", "\n"))
+            if window is None:
+                raise CodeError("Texte à remplacer introuvable : relis le fichier (code_read) et copie l'extrait "
+                                "exact (ou réécris le fichier entier avec code_write).")
+            start, end = window
+            lines = norm.split("\n")
+            new_text = "\n".join(lines[:start] + str(new or "").replace("\r\n", "\n").split("\n") + lines[end:])
+            write(slug, rel, new_text, by=by, animate=by == "ai")
+            return rel, start + 1
     if count > 1:
         raise CodeError(f"Ce texte apparaît {count} fois : ajoute des lignes autour pour qu'il soit unique.")
     write(slug, rel, text.replace(old, str(new or ""), 1), by=by, animate=by == "ai")
@@ -321,8 +344,11 @@ def _kill(proc: subprocess.Popen) -> None:
         pass
 
 
-async def run(slug: str, command: str, by: str = "user") -> dict[str, Any]:
-    """Lance la commande dans un fil à part (indépendant de la boucle asyncio : fonctionne sous Windows et Linux)."""
+async def run(slug: str, command: str, by: str = "user", install: bool = False) -> dict[str, Any]:
+    """Lance la commande dans un fil à part (indépendant de la boucle asyncio : fonctionne sous Windows et Linux).
+    Dans l'environnement Linux clos (conteneur sans réseau) quand Docker est disponible, sinon sur le serveur.
+    install=True : installation de paquets, en administrateur du conteneur et avec internet le temps de la commande."""
+    from . import sandbox
     p = project(slug)
     if not p.get("exec"):
         raise CodeError("L'exécution est désactivée pour ce projet : l'utilisateur peut l'activer dans le Studio "
@@ -333,6 +359,11 @@ async def run(slug: str, command: str, by: str = "user") -> dict[str, Any]:
     if slug in _runs:
         raise CodeError("Une commande tourne déjà dans ce projet (attendez ou arrêtez-la).")
     timeout = max(5, min(600, int(cfg().get("exec_timeout", 60))))
+    boxed = sandbox.ready()
+    if install and not boxed:
+        raise CodeError("L'installation de paquets se fait dans l'environnement Linux clos, indisponible ici.")
+    if install:
+        timeout = 600
     topic = "code:" + slug
     env = {k: v for k, v in os.environ.items() if not k.startswith(("JARVIS_", "OLLAMA_"))}
     env["PYTHONIOENCODING"] = "utf-8"
@@ -343,14 +374,26 @@ async def run(slug: str, command: str, by: str = "user") -> dict[str, Any]:
         kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     else:
         kw["start_new_session"] = True
-    _runs[slug] = state = {"proc": None, "command": command, "by": by, "started": time.time(), "stopped": False}
+    _runs[slug] = state = {"proc": None, "command": command, "by": by, "started": time.time(), "stopped": False,
+                           "boxed": boxed}
     try:
-        proc = subprocess.Popen(command, **kw)
-    except OSError as e:
+        if boxed:
+            await asyncio.to_thread(sandbox.start, slug, _base(slug))
+            if install:
+                await asyncio.to_thread(sandbox.network, slug, True)
+            argv = sandbox.exec_argv(slug, command, timeout, root=install)
+            kw = {k: v for k, v in kw.items() if k in ("stdout", "stderr", "stdin", "creationflags")}
+            proc = subprocess.Popen(argv, **kw)
+        else:
+            proc = subprocess.Popen(command, **kw)
+    except (OSError, sandbox.SandboxError) as e:
         _runs.pop(slug, None)
+        if boxed and install:
+            await asyncio.to_thread(sandbox.network, slug, False)
         raise CodeError(f"Lancement impossible : {e}")
     state["proc"] = proc
-    bus.publish(topic, {"type": "run", "state": "start", "command": command, "by": by, "timeout": timeout})
+    bus.publish(topic, {"type": "run", "state": "start", "command": command, "by": by, "timeout": timeout,
+                        "where": "conteneur" if boxed else "serveur", "install": install})
     db.log("code", f"Exécution dans {slug} ({by}) : {command[:200]}")
     loop = asyncio.get_running_loop()
     out: list[str] = []
@@ -372,19 +415,27 @@ async def run(slug: str, command: str, by: str = "user") -> dict[str, Any]:
 
     timed_out = False
     try:
-        await asyncio.wait_for(asyncio.to_thread(pump), timeout)
+        await asyncio.wait_for(asyncio.to_thread(pump), timeout + (10 if boxed else 0))
     except asyncio.TimeoutError:
         timed_out = True
         _kill(proc)
+        if boxed:
+            await asyncio.to_thread(sandbox.kill_jobs, slug)
     except asyncio.CancelledError:
         _kill(proc)
+        if boxed:
+            await asyncio.to_thread(sandbox.kill_jobs, slug)
         raise
     finally:
         _runs.pop(slug, None)
+        if boxed and install:
+            await asyncio.to_thread(sandbox.network, slug, False)      # internet refermé aussitôt
     try:
         code = proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
         code = None
+    if boxed and code == 124:                     # « timeout » du conteneur : durée maximale dépassée
+        timed_out = True
     note = (f"\n[arrêté : {timeout} s dépassées]" if timed_out else
             "\n[arrêté par l'utilisateur]" if state["stopped"] else "") + \
            ("\n[sortie tronquée]" if size > MAX_OUTPUT else "")
@@ -400,11 +451,15 @@ def stop_run(slug: str) -> bool:
     st["stopped"] = True
     if st.get("proc") is not None:
         _kill(st["proc"])
+    if st.get("boxed"):
+        from . import sandbox
+        sandbox.kill_jobs(slug)
     return True
 
 
 # ----- IA de code (agent dédié) --------------------------------------------------------------------------------
-def agent_tools(exec_on: bool) -> list[dict]:
+def agent_tools(exec_on: bool, slug: str = "") -> list[dict]:
+    from . import codegraph, sandbox
     tools = [
         {"type": "function", "function": {
             "name": "code_tree", "description": "Liste les fichiers et dossiers du projet (avec leur taille).",
@@ -441,12 +496,45 @@ def agent_tools(exec_on: bool) -> list[dict]:
             "name": "code_search", "description": "Cherche un texte dans tous les fichiers du projet.",
             "parameters": {"type": "object", "properties": {"texte": {"type": "string"}}, "required": ["texte"]}}},
     ]
+    if codegraph.installed():
+        tools.append(codegraph.TOOL)
+    boxed = exec_on and sandbox.ready()
     if exec_on:
+        where = ("dans l'environnement Linux clos du projet (conteneur Debian sans internet, dossier /work = le "
+                 "projet)" if boxed else "dans le dossier du projet sur le serveur")
         tools.append({"type": "function", "function": {
             "name": "code_run",
-            "description": "Exécute une commande dans le dossier du projet sur le serveur (ex. « python main.py », "
-                           "« python -m pytest », « node app.js »), 60 s au plus. L'utilisateur voit la sortie.",
+            "description": f"Exécute une commande {where} (ex. « python main.py », « python -m pytest », "
+                           "« node app.js »), 60 s au plus, et renvoie la sortie. L'utilisateur la voit en direct.",
             "parameters": {"type": "object", "properties": {"commande": {"type": "string"}}, "required": ["commande"]}}})
+    if boxed:
+        tools += [
+            {"type": "function", "function": {
+                "name": "sandbox_background",
+                "description": "Lance dans l'environnement clos un programme qui reste allumé : serveur web (ex. "
+                               "« python -m http.server 8000 »), application graphique (affichée sur l'écran virtuel "
+                               ":99). Ensuite, prends une photo avec sandbox_photo.",
+                "parameters": {"type": "object", "properties": {"commande": {"type": "string"}},
+                               "required": ["commande"]}}},
+            {"type": "function", "function": {
+                "name": "sandbox_photo",
+                "description": "Prend une capture d'écran dans l'environnement clos et te la montre : une page web "
+                               "(url, ex. http://localhost:8000) ou, sans url, l'écran virtuel (appli graphique). "
+                               "L'utilisateur la voit aussi. Sert à vérifier un résultat visuel.",
+                "parameters": {"type": "object", "properties": {
+                    "url": {"type": "string"}, "largeur": {"type": "integer"}, "hauteur": {"type": "integer"}},
+                    "required": []}}},
+            {"type": "function", "function": {
+                "name": "sandbox_install",
+                "description": "Installe des paquets dans l'environnement clos, avec internet ouvert le temps de la "
+                               "commande (ex. « pip install flask », « npm install », « apt-get install -y sqlite3 »).",
+                "parameters": {"type": "object", "properties": {"commande": {"type": "string"}},
+                               "required": ["commande"]}}},
+            {"type": "function", "function": {
+                "name": "sandbox_reset",
+                "description": "Recrée l'environnement clos à neuf (efface ce qui a été installé ; le projet reste).",
+                "parameters": {"type": "object", "properties": {}, "required": []}}},
+        ]
     return tools
 
 
@@ -484,11 +572,44 @@ def _executor(slug: str):
             if name == "code_search":
                 hits = search(slug, args.get("texte", ""))
                 return "\n".join(hits) or "Aucun résultat."
-            if name == "code_run":
-                res = await run(slug, args.get("commande", ""), by="ai")
+            if name in ("code_run", "sandbox_install"):
+                res = await run(slug, args.get("commande", ""), by="ai", install=name == "sandbox_install")
                 return f"Code de sortie {res['code']}" + (" (délai dépassé)" if res["timed_out"] else "") + \
                     f" :\n{res['output'][-8000:] or '(aucune sortie)'}"
+            if name == "code_graph":
+                from . import codegraph
+                out = await codegraph.ask(slug, _base(slug), str(args.get("action") or "query"),
+                                          str(args.get("question") or ""), str(args.get("vers") or ""))
+                return out[:12000] or "Rien trouvé dans le graphe."
+            if name.startswith("sandbox_"):
+                from . import sandbox
+                if not project(slug).get("exec"):
+                    return "Erreur : l'exécution est désactivée pour ce projet."
+                if name == "sandbox_reset":
+                    await asyncio.to_thread(sandbox.reset, slug)
+                    return await asyncio.to_thread(sandbox.start, slug, _base(slug))
+                await asyncio.to_thread(sandbox.start, slug, _base(slug))
+                if name == "sandbox_background":
+                    out = await asyncio.to_thread(sandbox.background, slug, str(args.get("commande") or ""))
+                    bus.publish("code:" + slug, {"type": "run", "state": "bg", "command": args.get("commande", "")})
+                    return out
+                if name == "sandbox_photo":
+                    shot = await asyncio.to_thread(sandbox.photo, slug, str(args.get("url") or ""),
+                                                   int(args.get("largeur") or 1280), int(args.get("hauteur") or 800))
+                    bus.publish("code:" + slug, {"type": "photo", "url": f"/api/code/{slug}/photos/{shot.name}",
+                                                 "what": args.get("url") or "écran"})
+                    import base64
+                    import io
+                    from PIL import Image
+                    im = Image.open(shot).convert("RGB")
+                    im.thumbnail((1024, 1024))
+                    buf = io.BytesIO()
+                    im.save(buf, "JPEG", quality=82)
+                    return (f"Capture prise ({args.get('url') or 'écran virtuel'}) : regarde-la et vérifie le "
+                            "résultat.", [base64.b64encode(buf.getvalue()).decode()])
         except CodeError as e:
+            return f"Erreur : {e}"
+        except Exception as e:                       # environnement clos, graphe : erreur expliquée à l'IA
             return f"Erreur : {e}"
         return f"Outil inconnu : {name}"
     return execute
@@ -503,7 +624,16 @@ def _tools_available() -> str:
 
 
 def _system(p: dict[str, Any], open_file: str = "") -> str:
-    exec_line = ("Tu peux exécuter des commandes avec code_run (dans le dossier du projet, 60 s au plus) pour "
+    from . import codegraph, sandbox
+    boxed = p.get("exec") and sandbox.ready()
+    n_files = sum(1 for i in tree(p["slug"]) if not i["dir"])
+    exec_line = ("Tu as un environnement Linux clos pour tester (conteneur Debian sans internet : python3/python, "
+                 "pip, pytest, node, npm, chromium, écran virtuel :99). code_run y exécute des commandes (60 s au "
+                 "plus, dossier /work = le projet) ; sandbox_background y lance un serveur ou une appli graphique ; "
+                 "sandbox_photo prend une capture d'écran (page web ou écran) que tu peux regarder pour vérifier un "
+                 "résultat visuel ; sandbox_install installe des paquets. Teste toujours ce que tu écris."
+                 if boxed else
+                 "Tu peux exécuter des commandes avec code_run (dans le dossier du projet, 60 s au plus) pour "
                  "tester ton code ; lis la sortie et corrige. " + _tools_available() if p.get("exec") else
                  "L'exécution est désactivée pour ce projet : tu ne peux pas lancer le code ; si c'est utile, dis à "
                  "l'utilisateur qu'il peut l'activer (bouton « Exécution » du Studio).")
@@ -517,17 +647,28 @@ def _system(p: dict[str, Any], open_file: str = "") -> str:
         f"Fichier ouvert par l'utilisateur : {open_file}" if open_file else "",
         "Méthode : pour un nouveau fichier, code_write avec le contenu COMPLET ; pour changer quelques lignes, "
         "code_edit avec un extrait exact et unique. Organise le projet (dossiers, README si utile). " + exec_line,
+        (f"Gros projet ({n_files} fichiers) : commence par code_graph (god-nodes pour l'architecture, query pour "
+         "trouver où agir) au lieu de lire tous les fichiers." if n_files >= 12 and codegraph.installed() else ""),
         "Réponds en français. Termine par un résumé court de ce que tu as fait (fichiers créés ou modifiés) et de "
         "comment lancer le résultat. N'invente pas le contenu d'un fichier : lis-le.",
     ]))
+
+
+async def sees_images() -> bool:
+    from .files import capabilities
+    try:
+        return "vision" in await capabilities(cfg().get("model") or config.data["model"])
+    except Exception:
+        return False
 
 
 async def ask_agent(slug: str, text: str, open_file: str = "", source: str = "code") -> str:
     p = project(slug)
     return await agents.run(
         "code:" + slug, topic="code:" + slug, model=cfg().get("model") or "", system=_system(p, open_file),
-        tools=agent_tools(bool(p.get("exec"))), execute=_executor(slug), text=text, conv_id=f"code-{slug}",
-        source=source, max_rounds=int(cfg().get("max_rounds", 40)), think=bool(cfg().get("think", False)))
+        tools=agent_tools(bool(p.get("exec")), slug), execute=_executor(slug), text=text, conv_id=f"code-{slug}",
+        source=source, max_rounds=int(cfg().get("max_rounds", 40)), think=bool(cfg().get("think", True)),
+        sees_images=await sees_images())
 
 
 def start_agent(slug: str, text: str, open_file: str = "", source: str = "code") -> bool:

@@ -21,6 +21,8 @@
 #    --yes                aucune question : valeurs par défaut
 #    --blender on|off     installer Blender sur le serveur pour l'unité 3D (~400 Mo)
 #    --blender-only       installer ou mettre à jour seulement Blender (ou : sudo jarvis blender)
+#    --sandbox on|off     environnement Linux clos (Docker) où l'IA de code teste et prend des captures
+#    --sandbox-only       installer seulement cet environnement (ou : sudo jarvis sandbox)
 #    --update             mettre à jour une installation existante (code + dépendances
 #                         + redémarrage), sans rien demander : c'est ce que fait le
 #                         bouton « Mettre à jour » du panel (ou : sudo jarvis update)
@@ -34,7 +36,7 @@ DATA_DIR="/var/lib/jarvis"
 SERVICE_USER="jarvis"
 
 MODEL="" PORT="" PASSWORD="" PANEL="" VOICE="" WHISPER="" OLLAMA_URL="" ASSUME_YES=0 UPDATE_ONLY=0 NO_RESTART=0
-PROFILE="" CPU_TUNING=0 BLENDER="" BLENDER_ONLY=0
+PROFILE="" CPU_TUNING=0 BLENDER="" BLENDER_ONLY=0 SANDBOX="" SANDBOX_ONLY=0
 
 C0=$'\e[0m'; CB=$'\e[1m'; CC=$'\e[36m'; CG=$'\e[32m'; CY=$'\e[33m'; CR=$'\e[31m'; CD=$'\e[2m'
 say()  { printf '%s\n' "${CC}▸${C0} $*"; }
@@ -90,6 +92,8 @@ parse_args() {
       --cpu) PROFILE="cpu"; shift ;;
       --blender) BLENDER="$2"; shift 2 ;;
       --blender-only) BLENDER_ONLY=1; BLENDER="on"; shift ;;
+      --sandbox) SANDBOX="$2"; shift 2 ;;
+      --sandbox-only) SANDBOX_ONLY=1; SANDBOX="on"; shift ;;
       --gpu) PROFILE="gpu"; shift ;;
       --yes|-y) ASSUME_YES=1; shift ;;
       --update) UPDATE_ONLY=1; ASSUME_YES=1; shift ;;
@@ -292,6 +296,17 @@ choose_options() {
     fi
   fi
 
+  # --- Environnement Linux clos pour l'unité de code (Docker) ------------------------
+  if [[ -z "$SANDBOX" ]]; then
+    echo
+    echo "  Unité de code : l'IA peut tester son code et prendre des captures d'écran dans un environnement"
+    echo "  Linux clos (conteneur Docker sans internet). Le service Jarvis sera ajouté au groupe docker, ce"
+    echo "  qui lui donne en pratique les droits administrateur sur cette machine."
+    local defs="o"; (( RAM_GB < 4 )) && defs="n"
+    ask "Installer l'environnement clos (Docker, ~1,7 Go) ? (o/n)" "$defs"
+    [[ "$REPLY" =~ ^[nN] ]] && SANDBOX="off" || SANDBOX="on"
+  fi
+
   # --- Mot de passe -----------------------------------------------------------
   if [[ -z "$PASSWORD" ]]; then
     if [[ $ASSUME_YES -eq 1 ]]; then
@@ -344,6 +359,33 @@ install_blender() {
     ok "Blender prêt : /opt/blender ($ver)"
   else
     warn "Blender installé mais ne démarre pas sans écran (bibliothèques manquantes ?) : voir /opt/blender/blender -b --version"
+  fi
+}
+
+# ----- environnement Linux clos de l'unité de code (Docker + image jarvis-sandbox) -----------------------------
+install_sandbox() {
+  [[ "$SANDBOX" == "on" ]] || return 0
+  say "Installation de l'environnement Linux clos (Docker)…"
+  if ! command -v docker >/dev/null 2>&1; then
+    if command -v apt-get >/dev/null; then
+      apt-get install -y -qq docker.io >/dev/null || { warn "Installation de Docker impossible : environnement clos ignoré."; return 0; }
+    elif command -v dnf >/dev/null; then
+      dnf install -y -q moby-engine >/dev/null 2>&1 || dnf install -y -q docker >/dev/null 2>&1 \
+        || { warn "Installation de Docker impossible : environnement clos ignoré."; return 0; }
+    elif command -v pacman >/dev/null; then
+      pacman -Sy --noconfirm --needed docker >/dev/null || { warn "Installation de Docker impossible."; return 0; }
+    else
+      warn "Installez Docker vous-même puis relancez : sudo bash $INSTALL_DIR/install.sh --sandbox-only"; return 0
+    fi
+  fi
+  if [[ -d /run/systemd/system ]]; then systemctl enable --now docker >/dev/null 2>&1 || true; fi
+  docker info >/dev/null 2>&1 || { warn "Docker est installé mais ne démarre pas : environnement clos ignoré."; return 0; }
+  id -u "$SERVICE_USER" >/dev/null 2>&1 && usermod -aG docker "$SERVICE_USER"
+  say "Construction de l'image (Debian + Python + Node + Chromium, plusieurs minutes)…"
+  if docker build -q -t jarvis-sandbox:1 "$INSTALL_DIR/server/jarvis_server/sandbox" >/dev/null; then
+    ok "Environnement clos prêt (image jarvis-sandbox:1)"
+  else
+    warn "Construction de l'image impossible : elle pourra être relancée depuis le Studio (bouton « Construire »)."
   fi
 }
 
@@ -498,6 +540,7 @@ case "\${1:-help}" in
          ollama pull "\$2" && run_cli setup --model "\$2" && "\$0" restart ;;
   update) sudo bash "$INSTALL_DIR/install.sh" --update --dir "$INSTALL_DIR" ;;
   blender) sudo bash "$INSTALL_DIR/install.sh" --blender-only && "\$0" restart ;;
+  sandbox) sudo bash "$INSTALL_DIR/install.sh" --sandbox-only && "\$0" restart ;;
   uninstall)
     read -rp "Supprimer Jarvis (le service et $INSTALL_DIR) ? Les données de $DATA_DIR sont conservées. [o/N] " r
     [[ "\$r" =~ ^[oO] ]] || exit 0
@@ -505,7 +548,7 @@ case "\${1:-help}" in
     sudo rm -f /etc/systemd/system/jarvis.service /etc/systemd/system/jarvis-update.service \\
       /etc/systemd/system/jarvis-update.path /usr/local/bin/jarvis
     sudo rm -rf "$INSTALL_DIR"; echo "Jarvis désinstallé." ;;
-  *) echo "Usage : jarvis {start|stop|restart|status|logs|token [nom]|passwd|config|model <nom>|update|blender|uninstall}" ;;
+  *) echo "Usage : jarvis {start|stop|restart|status|logs|token [nom]|passwd|config|model <nom>|update|blender|sandbox|uninstall}" ;;
 esac
 EOF
   chmod +x /usr/local/bin/jarvis
@@ -543,7 +586,8 @@ summary() {
   echo "    Jeton        : ${CB}${CLIENT_TOKEN:-<jarvis token PC>}${C0}"
   echo
   [[ "$BLENDER" == "on" && -x /opt/blender/blender ]] && echo "  Unité 3D       : Blender installé (/opt/blender) — Studio : http://$ip:$PORT/studio/"
-  echo "  Commandes      : jarvis status | logs | restart | token | passwd | model <nom> | update | blender"
+  [[ "$SANDBOX" == "on" ]] && docker image inspect jarvis-sandbox:1 >/dev/null 2>&1 && echo "  Unité de code  : environnement Linux clos prêt (Docker)"
+  echo "  Commandes      : jarvis status | logs | restart | token | passwd | model <nom> | update | blender | sandbox"
   echo "  ${CD}Pour WhatsApp / Instagram / Messenger / Slack (webhooks), exposez le serveur en HTTPS"
   echo "  (ex. Caddy, Nginx + Let's Encrypt, ou Cloudflare Tunnel).${C0}"
   echo
@@ -615,6 +659,7 @@ main() {
   parse_args "$@"
   if [[ $UPDATE_ONLY -eq 1 ]]; then update_only "$@"; exit 0; fi
   if [[ $BLENDER_ONLY -eq 1 ]]; then [[ $EUID -eq 0 ]] || die "Lancez avec sudo."; install_blender; exit 0; fi
+  if [[ $SANDBOX_ONLY -eq 1 ]]; then [[ $EUID -eq 0 ]] || die "Lancez avec sudo."; install_sandbox; exit 0; fi
   banner
   detect_system
   install_packages
@@ -625,6 +670,7 @@ main() {
   install_blender
   pull_model
   configure
+  install_sandbox
   install_service
   summary
 }

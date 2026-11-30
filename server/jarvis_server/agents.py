@@ -19,6 +19,7 @@ from .db import db
 Executor = Callable[[str, dict], Awaitable[Any]]
 _tasks: dict[str, asyncio.Task] = {}
 _last_reply: dict[str, str] = {}
+_last_tools: dict[str, list[str]] = {}
 
 
 def busy(key: str) -> bool:
@@ -66,17 +67,33 @@ async def run(key: str, *, topic: str, model: str, system: str, tools: list[dict
     reply, nudged, looks = "", 0, 0
     used: list[str] = []
     try:
-        for _ in range(max_rounds):
+        for step in range(max_rounds):
             t0 = time.perf_counter()
-            # pas de longue réflexion par défaut : un agent enchaîne beaucoup de petites étapes (réglable)
-            res = await llm.chat(messages, tools=tools, model=model, options={"num_ctx": num_ctx}, think=think)
+            # Flux : la réflexion et le texte de l'IA s'affichent dans le Studio pendant qu'elle les écrit
+            bus.publish(topic, {"type": "agent", "state": "step", "n": step + 1})
+            pending: dict[str, list[str]] = {"think": [], "text": []}
+            last_flush = [time.monotonic()]
+
+            def flush() -> None:
+                for kind, parts in pending.items():
+                    if parts:
+                        bus.publish(topic, {"type": "agent", "state": kind, "text": "".join(parts)})
+                        parts.clear()
+                last_flush[0] = time.monotonic()
+
+            async def on_delta(kind: str, piece: str) -> None:
+                pending[kind].append(piece)
+                if time.monotonic() - last_flush[0] > 0.25:
+                    flush()
+
+            res = await llm.chat_stream(messages, tools=tools, model=model, options={"num_ctx": num_ctx},
+                                        think=think, on_delta=on_delta)
+            flush()
             pt, ct = res.get("prompt_eval_count", 0) or 0, res.get("eval_count", 0) or 0
             db.record_usage(source, res.get("model", model), pt, ct, int((time.perf_counter() - t0) * 1000), conv_id)
             msg = res.get("message", {})
             calls = msg.get("tool_calls") or []
             said = _clean(msg.get("content", ""))
-            if said and calls:
-                bus.publish(topic, {"type": "agent", "state": "say", "text": said})
             if not calls:
                 reply = said
                 if not reply and nudged < 2:
@@ -129,6 +146,7 @@ async def run(key: str, *, topic: str, model: str, system: str, tools: list[dict
     reply = reply or "Terminé (le modèle n'a pas donné de résumé)."
     db.add_message(conv_id, source, "assistant", reply)
     _last_reply[key] = reply
+    _last_tools[key] = list(used)
     bus.publish(topic, {"type": "agent", "state": "done", "text": reply, "tools": used})
     return reply
 
@@ -152,3 +170,7 @@ def start(key: str, coro: Awaitable[str]) -> bool:
 
 def last_reply(key: str) -> str:
     return _last_reply.get(key, "")
+
+
+def last_tools(key: str) -> list[str]:
+    return _last_tools.get(key, [])

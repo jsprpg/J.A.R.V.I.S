@@ -80,7 +80,7 @@ DEFAULTS: dict[str, Any] = {
         "model": "",                  # vide = modèle de Jarvis
         "exec_timeout": 60,           # durée maximale d'une commande (l'exécution s'active projet par projet)
         "max_rounds": 40,
-        "think": False,               # réflexion longue du modèle (plus lent, parfois meilleur)
+        "think": True,                # réflexion du modèle, affichée en direct dans le Studio (plus lent)
     },
     "studio3d": {                     # unité 3D : Blender sans écran sur le serveur
         "enabled": True,

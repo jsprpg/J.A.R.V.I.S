@@ -57,33 +57,78 @@ function makeChat(el, { title, sub, send, stop, history }) {
     <form class="chat-form"><textarea placeholder="Demandez à l'IA… (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)"></textarea>
       <div style="display:flex;flex-direction:column;gap:6px"><button class="btn primary" type="submit">Envoyer</button><button class="btn danger hidden" type="button">Arrêter</button></div></form>`;
   const feed = $('.feed', el), ta = $('textarea', el), stopBtn = $('.btn.danger', el);
-  const scroll = () => { feed.scrollTop = feed.scrollHeight; };
-  const add = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; feed.appendChild(d); scroll(); return d; };
+  const nearBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
+  const scroll = (force) => { if (force || nearBottom()) feed.scrollTop = feed.scrollHeight; };
+  const add = (cls, text) => { const stick = nearBottom(); const d = document.createElement('div'); d.className = cls; d.textContent = text; feed.appendChild(d); scroll(stick); return d; };
+  // Flux en direct d'une étape : la réflexion (repliable) puis le texte de l'IA, écrits au fil de l'eau
+  let live = { think: null, text: null };
+  const closeThink = () => {
+    const t = live.think;
+    if (t && !t.classList.contains('done')) {
+      t.classList.add('done', 'folded');
+      const words = t.querySelector('.think-body').textContent.trim().split(/\s+/).length;
+      t.querySelector('.think-head').textContent = `▸ Réflexion (${words} mots) — cliquer pour relire`;
+    }
+  };
+  const thinkBlock = () => {
+    if (!live.think) {
+      const d = document.createElement('div');
+      d.className = 'think';
+      d.innerHTML = '<div class="think-head">● Réflexion en cours…</div><div class="think-body"></div>';
+      d.querySelector('.think-head').onclick = () => d.classList.contains('done') && d.classList.toggle('folded');
+      feed.appendChild(d);
+      live.think = d;
+    }
+    return live.think;
+  };
   const chat = {
     busy: false,
     setSub(t) { $('.chat-sub', el).textContent = t; },
     setBusy(b) { chat.busy = b; stopBtn.classList.toggle('hidden', !b); },
+    add,
     async reload() {
-      feed.innerHTML = '';
+      feed.innerHTML = ''; live = { think: null, text: null };
       try { for (const m of await history()) add('msg ' + m.role, m.content); } catch {}
       if (!feed.children.length) add('msg assistant', sub);
+      scroll(true);
+    },
+    photo(url, what) {
+      const d = document.createElement('div');
+      d.className = 'photo';
+      d.innerHTML = `<div class="small muted">📷 Capture : ${esc(what || '')}</div><img alt="">`;
+      feed.appendChild(d);
+      blobUrl(url).then((u) => { const img = $('img', d); img.src = u; img.onclick = () => window.open(u); scroll(true); }).catch(() => {});
     },
     event(ev) {
       if (ev.type !== 'agent') return;
+      const stick = nearBottom();
       if (ev.state === 'start') { chat.setBusy(true); }
-      else if (ev.state === 'tool') add('act tool', `→ ${ev.name}${ev.args ? ' (' + ev.args + ')' : ''}`);
+      else if (ev.state === 'step') { closeThink(); live = { think: null, text: null }; }
+      else if (ev.state === 'think') { const b = thinkBlock(); b.querySelector('.think-body').textContent += ev.text; b.querySelector('.think-body').scrollTop = 1e9; }
+      else if (ev.state === 'text') {
+        closeThink();
+        if (!live.text) { live.text = document.createElement('div'); live.text.className = 'msg assistant streaming'; feed.appendChild(live.text); }
+        live.text.textContent += ev.text;
+      }
+      else if (ev.state === 'tool') { closeThink(); if (live.text) { live.text.classList.remove('streaming'); live.text.classList.add('act', 'say'); live.text.classList.remove('msg', 'assistant'); live.text = null; } add('act tool', `→ ${ev.name}${ev.args ? ' (' + ev.args + ')' : ''}`); }
       else if (ev.state === 'result') add('act' + (ev.error ? ' err' : ''), ev.text.split('\n')[0].slice(0, 220));
       else if (ev.state === 'say') add('act say', ev.text);
-      else if (ev.state === 'done') { add('msg assistant', ev.text); chat.setBusy(false); }
-      else if (ev.state === 'stopped') { add('act err', 'Tâche arrêtée.'); chat.setBusy(false); }
+      else if (ev.state === 'done') {
+        closeThink();
+        if (live.text) { live.text.classList.remove('streaming'); live.text.textContent = ev.text; live.text = null; } else add('msg assistant', ev.text);
+        chat.setBusy(false);
+      }
+      else if (ev.state === 'stopped') { closeThink(); live.text = null; add('act err', 'Tâche arrêtée.'); chat.setBusy(false); }
+      scroll(stick);
     },
   };
   $('form', el).onsubmit = (e) => {
     e.preventDefault();
     const text = ta.value.trim();
     if (!text) return;
-    if (chat.busy) return toast('L’IA travaille encore : attendez ou arrêtez-la.');
-    add('msg user', text); ta.value = '';
+    if (chat.busy && !chat.onBusySend) return toast('L’IA travaille encore : attendez ou arrêtez-la.');
+    add('msg user', text); ta.value = ''; scroll(true);
+    if (chat.busy && chat.onBusySend) { guard(() => chat.onBusySend(text)); return; }
     guard(() => send(text)).then((r) => { if (r) chat.setBusy(true); });
   };
   ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('form', el).requestSubmit(); } };
@@ -238,6 +283,7 @@ async function openProject(slug) {
   renderTree(); renderExec();
   codeChat.setBusy(r.busy); codeChat.setSub(r.project.name);
   await codeChat.reload();
+  loadExtras();
   relisten();
   const first = r.tree.find((n) => !n.dir && /^(main|app|index)\.\w+$/i.test(n.path)) || r.tree.find((n) => !n.dir && !/\//.test(n.path));
   if (first) openFile(first.path);
@@ -296,9 +342,12 @@ function renderExec() {
 $('#exec-toggle').onclick = () => guard(async () => {
   if (!code.project) return;
   const on = !code.project.exec;
-  if (on && !confirm('Autoriser l’exécution du code de ce projet sur le serveur ?\n\nLe code lancé (par vous ou par l’IA de code) aura les mêmes droits que le service Jarvis sur la machine. Limité au dossier du projet et à ' + (code.timeout || 60) + ' s par commande.')) return;
+  const boxed = code.sb && code.sb.docker && code.sb.image;
+  if (on && !confirm(boxed
+    ? 'Autoriser l’exécution du code de ce projet ?\n\nIl tournera dans l’environnement Linux clos du projet (conteneur sans internet, ressources limitées), ' + (code.timeout || 60) + ' s par commande. L’IA pourra aussi y installer des paquets (internet ouvert le temps de l’installation) et y prendre des captures d’écran.'
+    : 'Autoriser l’exécution du code de ce projet sur le serveur ?\n\nAucun environnement clos n’est disponible (Docker absent) : le code lancé (par vous ou par l’IA) aura les mêmes droits que le service Jarvis sur la machine. Limité au dossier du projet et à ' + (code.timeout || 60) + ' s par commande.')) return;
   code.project = await api(`/api/code/projects/${code.slug}`, { method: 'PUT', json: { exec: on } });
-  renderExec();
+  renderExec(); loadExtras();
 });
 function termAdd(text, cls = '') { const out = $('#term-out'); const s = document.createElement('span'); if (cls) s.className = cls; s.textContent = text; out.appendChild(s); out.scrollTop = out.scrollHeight; }
 $('#term-run').onclick = () => guard(async () => {
@@ -318,9 +367,97 @@ const codeChat = makeChat($('#code-chat'), {
   history: () => (code.slug ? api(`/api/code/${code.slug}/history`) : Promise.resolve([])),
 });
 
+// ---- onglets Discussion / Objectif, réflexion visible
+$$('.chat-tabs button').forEach((b) => (b.onclick = () => {
+  $$('.chat-tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  $('#code-chat').classList.toggle('hidden', b.dataset.tab !== 'chat');
+  $('#goal-panel').classList.toggle('hidden', b.dataset.tab !== 'goal');
+}));
+api('/api/config').then((c) => { $('#think-toggle').checked = (c.code || {}).think !== false; }).catch(() => {});
+$('#think-toggle').onchange = (e) => guard(async () => {
+  await api('/api/config', { method: 'PUT', json: { code: { think: e.target.checked } } });
+  toast(e.target.checked ? 'Réflexion activée : vous la verrez s’écrire (étapes plus lentes).' : 'Réflexion coupée : étapes plus rapides.');
+});
+
+// ---- mode objectif : l'IA travaille en continu, cycle après cycle
+code.goal = { active: false };
+function renderGoal(g) {
+  code.goal = g || { active: false };
+  const box = $('#goal-panel');
+  const st = g.status;
+  $('#goal-badge').textContent = g.active ? (st === 'running' ? `cycle ${g.cycle}` : { done: 'atteint', paused: 'pause', blocked: 'bloqué', stopped: 'arrêté' }[st] || '') : '';
+  codeChat.onBusySend = g.active && st === 'running' ? async (text) => { await api(`/api/code/${code.slug}/goal/note`, { json: { text } }); toast('Remarque transmise : l’IA en tiendra compte au prochain cycle.'); } : null;
+  if (!g.active) {
+    box.innerHTML = `<p class="small muted">Donnez un objectif : l’IA travaille en continu, par cycles (plan → code → tests dans l’environnement clos → vérification), jusqu’à l’atteindre. Elle tient un plan dans le projet et repart de cette base à chaque cycle. Vous pouvez la mettre en pause, l’arrêter, ou lui envoyer des remarques à tout moment.</p>
+      <textarea id="goal-text" placeholder="Ex. : une application web de liste de tâches en Flask, avec ajout, suppression, cases à cocher, sauvegarde SQLite et tests pytest. L'interface doit être propre sur mobile."></textarea>
+      <button class="btn primary" id="goal-go">▶ Lancer l’objectif</button>`;
+    $('#goal-go').onclick = () => guard(async () => {
+      const goal = $('#goal-text').value.trim();
+      if (!goal) return toast('Décrivez l’objectif.');
+      if (code.dirty) await saveNow();
+      renderGoal(await api(`/api/code/${code.slug}/goal`, { json: { goal } }));
+      codeChat.setBusy(true);
+      $('.chat-tabs button[data-tab="chat"]').click();
+    });
+    return;
+  }
+  const label = { running: `en cours — cycle ${g.cycle}`, paused: 'en pause', done: 'objectif atteint ✓', blocked: 'bloqué', stopped: 'arrêté' }[st] || st;
+  box.innerHTML = `<div class="g-status"><span class="g-pill ${esc(st)}">${esc(label)}</span><span class="spacer"></span>
+      ${st === 'running' ? '<button class="btn" id="g-pause">⏸ Pause</button>' : st !== 'done' ? '<button class="btn primary" id="g-resume">▶ Reprendre</button>' : ''}
+      ${st !== 'done' && st !== 'stopped' ? '<button class="btn danger" id="g-stop">■ Arrêter</button>' : ''}<button class="ib" id="g-clear" title="Effacer l’objectif">🗑</button></div>
+    <div><h4>Objectif</h4><div class="small">${esc(g.goal)}</div></div>
+    <div class="row gap"><input id="g-note" placeholder="Remarque pour le prochain cycle…" style="flex:1"><button class="btn" id="g-note-go">Envoyer</button></div>
+    ${g.notes && g.notes.length ? `<div class="small muted">En attente : ${g.notes.map(esc).join(' · ')}</div>` : ''}
+    <div><h4>Plan de l’IA</h4><pre class="plan">${esc(g.plan || '(le plan sera écrit au premier cycle)')}</pre></div>
+    <div><h4>Cycles</h4>${(g.history || []).slice().reverse().map((h) => `<div class="cycle"><b>Cycle ${h.cycle}</b> · ${Math.round((h.seconds || 0) / 60)} min\n${esc(h.summary)}</div>`).join('') || '<div class="small muted">Aucun cycle terminé.</div>'}</div>`;
+  const act = (path) => guard(async () => renderGoal(await api(`/api/code/${code.slug}/goal${path}`, { json: {} })));
+  $('#g-pause') && ($('#g-pause').onclick = () => act('/pause'));
+  $('#g-stop') && ($('#g-stop').onclick = () => confirm('Arrêter l’objectif ? (il pourra être repris)') && act('/stop'));
+  $('#g-resume') && ($('#g-resume').onclick = () => act(''));
+  $('#g-clear').onclick = () => guard(async () => { if (confirm('Effacer cet objectif et son historique ? (le plan reste dans .jarvis/plan.md)')) { await api(`/api/code/${code.slug}/goal`, { method: 'DELETE' }); renderGoal({ active: false }); } });
+  $('#g-note-go').onclick = () => guard(async () => { const t = $('#g-note').value.trim(); if (t) { renderGoal(await api(`/api/code/${code.slug}/goal/note`, { json: { text: t } })); toast('Remarque transmise.'); } });
+}
+
+// ---- environnement Linux clos (conteneur) et graphe du projet
+function renderSandbox(sb) {
+  code.sb = sb;
+  const chip = $('#sb-chip');
+  if (!sb.docker) { chip.innerHTML = `<span title="${esc(sb.error || '')}">🐧 env. clos indisponible</span>`; return; }
+  if (!sb.image) { chip.innerHTML = sb.building ? '🐧 construction de l’image…' : '🐧 <button class="ib" id="sb-build">Construire l’environnement clos</button>'; $('#sb-build') && ($('#sb-build').onclick = () => guard(async () => { await api('/api/code/sandbox/build', { json: {} }); termAdd('[construction de l’image de l’environnement clos : plusieurs minutes la première fois]\n', 'sys'); })); return; }
+  const c = sb.container;
+  const lbl = { running: '<span style="color:#86efac">● démarré</span>', exited: '○ arrêté', absent: '○ pas encore créé', created: '○ créé' }[c] || esc(c);
+  chip.innerHTML = `🐧 conteneur clos ${lbl}
+    ${c === 'running' ? '<button class="ib" data-sb="stop" title="Arrêter">■</button>' : '<button class="ib" data-sb="start" title="Démarrer">▶</button>'}
+    <button class="ib" data-sb="reset" title="Recréer à neuf">↺</button>`;
+  $$('[data-sb]', chip).forEach((b) => (b.onclick = () => guard(async () => {
+    if (b.dataset.sb === 'reset' && !confirm('Recréer l’environnement à neuf ? (les paquets installés sont effacés ; le projet reste)')) return;
+    const r = await api(`/api/code/${code.slug}/sandbox`, { json: { action: b.dataset.sb } });
+    toast(r.text); renderSandbox({ ...sb, container: r.container });
+  })));
+}
+function renderGraph(g) {
+  const el = $('#graph-info');
+  if (!g || !g.installed) { el.textContent = ''; return; }
+  el.innerHTML = g.built ? `🕸 Graphe : ${g.nodes} éléments · ${g.communities} groupes · <a id="graph-rebuild">mettre à jour</a>` : '🕸 <a id="graph-rebuild">Construire le graphe du projet</a>';
+  $('#graph-rebuild').onclick = () => guard(async () => { el.textContent = '🕸 construction du graphe…'; renderGraph(await api(`/api/code/${code.slug}/graph`, { json: {} })); });
+}
+async function loadExtras() {
+  if (!code.slug) { renderGoal({ active: false }); return; }
+  try { const x = await api(`/api/code/${code.slug}/extras`); renderGoal(x.goal); renderSandbox(x.sandbox); renderGraph(x.graph); } catch {}
+}
+
 function onCodeEvent(ev) {
   if (ev.topic === 'code' && ev.type === 'projects') { loadProjects(code.slug).catch(() => {}); return; }
+  if (ev.topic === 'code' && ev.type === 'sandbox') {
+    if (ev.state === 'build-log') termAdd(ev.text, 'sys');
+    if (ev.state === 'build-end') { termAdd(ev.ok ? '\n[environnement clos prêt]\n' : '\n[construction échouée]\n', ev.ok ? 'ok' : 'err'); loadExtras(); }
+    return;
+  }
   if (ev.topic !== 'code:' + code.slug) return;
+  if (ev.type === 'goal') { renderGoal(ev); return; }
+  if (ev.type === 'photo') { codeChat.photo(ev.url, ev.what); return; }
+  if (ev.type === 'graph') { if (ev.state === 'ready') renderGraph({ installed: true, built: true, ...ev }); else $('#graph-info').textContent = '🕸 mise à jour du graphe…'; return; }
+  if (ev.type === 'sandbox' && ev.state === 'status') { if (code.sb) renderSandbox({ ...code.sb, container: ev.status }); return; }
   if (ev.type === 'agent') { codeChat.event(ev); if (ev.state === 'done' || ev.state === 'stopped') refreshTree(); return; }
   if (ev.type === 'project') { refreshTree(); return; }
   if (ev.type === 'focus' && ev.by === 'ai') { markTree(ev.path); if ($('#follow').checked && ev.path !== code.file && !code.dirty) openFile(ev.path); return; }
@@ -345,7 +482,12 @@ function onCodeEvent(ev) {
     return;
   }
   if (ev.type === 'run') {
-    if (ev.state === 'start') { code.running = true; termAdd(`$ ${ev.command}${ev.by === 'ai' ? '   (lancé par l’IA)' : ''}\n`, 'sys'); }
+    if (ev.state === 'start') {
+      code.running = true;
+      termAdd(`${ev.where === 'conteneur' ? '🐧' : '$'} ${ev.command}${ev.install ? '   (installation : internet ouvert le temps de la commande)' : ''}${ev.by === 'ai' ? '   (lancé par l’IA)' : ''}\n`, 'sys');
+      if (ev.where === 'conteneur' && code.sb) renderSandbox({ ...code.sb, container: 'running' });
+    }
+    else if (ev.state === 'bg') termAdd(`🐧 en arrière-plan : ${ev.command}\n`, 'sys');
     else if (ev.state === 'out') termAdd(ev.text);
     else if (ev.state === 'end') { code.running = false; termAdd(`\n[terminé${ev.code !== null && ev.code !== undefined ? ', code ' + ev.code : ''}${ev.seconds !== undefined ? ', ' + ev.seconds + ' s' : ''}]${ev.note ? ' ' + ev.note : ''}\n`, ev.code === 0 ? 'ok' : 'err'); }
     $('#term-run').classList.toggle('hidden', code.running);

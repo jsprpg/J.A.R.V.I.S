@@ -44,6 +44,8 @@ async def lifespan(app: FastAPI):
     digest_task = asyncio.create_task(maildigest.loop())
     files_task = asyncio.create_task(fileslib.worker())
     timers_task = asyncio.create_task(timers.loop())
+    from .goalmode import resume_on_boot
+    goals_task = asyncio.create_task(resume_on_boot())   # objectifs en cours repris
     try:
         updater.on_boot()                 # une mise à jour attendait ce redémarrage
     except Exception as e:                # jamais bloquant

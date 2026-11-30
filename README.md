@@ -334,6 +334,24 @@ Deux IA spécialisées travaillent **sur le serveur**, et vous les regardez fair
 - **Exécution du code** : elle est **désactivée par défaut**. On l'active projet par projet avec le bouton *Exécution* (une confirmation est demandée), jamais par l'IA. Les commandes tournent dans le dossier du projet, 60 s au plus (réglable), avec la sortie en direct et un bouton *Arrêter*. Elles ont les mêmes droits que le service Jarvis sur la machine : ne l'activez que pour du code que vous acceptez de faire tourner sur le serveur.
 - **Suppressions** : un fichier supprimé va dans `.jarvis-trash/` du projet, et un projet supprimé dans `data/code/.corbeille/`. Rien n'est effacé définitivement par Jarvis.
 
+### Réflexion en direct, mode objectif, environnement clos, graphe
+
+- **Réflexion visible en direct** : dans la discussion de l'IA de code, la réflexion du modèle s'écrit au fil de l'eau dans un bloc pointillé, puis se replie (« Réflexion (N mots) », cliquer pour relire). Le texte de sa réponse s'affiche lui aussi pendant qu'elle l'écrit. La case **réflexion** en haut de la colonne active ou coupe cette réflexion longue : avec gemma4:12b, chaque étape prend alors plus de temps.
+- **Mode objectif** (onglet *Objectif*) : vous décrivez le résultat voulu, et l'IA travaille **en continu**, cycle après cycle, jusqu'à l'atteindre. Chaque cycle suit le même chemin : prochaine étape du plan, code, tests, vérification, puis mise à jour du plan.
+  - **Une base solide à chaque cycle** : l'IA repart de l'objectif, de son plan tenu dans `.jarvis/plan.md` (étapes cochées), du résumé des cycles précédents, du graphe du projet et de vos remarques.
+  - **Pilotage** : boutons Pause, Reprendre et Arrêter. Un message envoyé pendant le travail devient une remarque prise en compte au cycle suivant.
+  - **Fin** : l'IA s'arrête d'elle-même quand elle déclare l'objectif atteint et vérifié. Elle se met aussi en pause si elle tourne en rond (3 cycles sans rien produire) ou en cas d'erreurs répétées.
+  - **Durée** : aucune limite de durée ni de nombre de cycles. Après un redémarrage du serveur, un objectif en cours reprend tout seul.
+- **Environnement Linux clos** (Docker) : quand l'exécution est activée pour un projet, le code tourne dans un conteneur Debian propre au projet (Python 3, pytest, Node.js, Chromium, écran virtuel), et non plus directement sur le serveur.
+  - **Isolation** : réseau interne sans aucune sortie (ni internet, ni la machine, ni les autres projets), mémoire, processeurs et nombre de processus limités, aucune capacité Linux, et le projet monté dans `/work`.
+  - **Ce que l'IA y fait** : lancer des tests, démarrer un serveur web ou une application graphique en arrière-plan, et **prendre des photos** (capture d'une page web avec Chromium, ou de l'écran virtuel) qu'elle regarde pour vérifier son travail. Ces photos s'affichent dans la discussion.
+  - **Installation de paquets** (`pip`, `npm`, `apt`) : c'est le seul moment où internet est ouvert, et seulement le temps de la commande.
+  - **Pastille 🐧 du terminal** : démarrer, arrêter ou recréer le conteneur à neuf.
+  - **Mise en place** : l'installeur Linux propose Docker (`--sandbox on`). Sur un serveur déjà installé : `sudo bash /opt/jarvis/install.sh --sandbox-only`, puis `sudo jarvis restart`. L'image fait environ 1,7 Go sur disque, et le Studio peut aussi la construire (bouton *Construire l'environnement clos*). Attention : le service Jarvis est ajouté au groupe `docker`, ce qui lui donne en pratique les droits administrateur sur la machine. Sans Docker, l'exécution se fait directement sur le serveur, comme avant.
+- **Graphe du projet (Graphify)** : pour les gros projets, l'IA de code interroge un graphe de connaissances du code (`code_graph` : architecture, « où est quoi », qui appelle quoi, ce qui dépend d'un élément) au lieu de lire tous les fichiers.
+  - **Construction** : le graphe est construit localement à partir du code, sans IA et sans rien envoyer, dans `data/code/.graphs/`. Il se met à jour tout seul quand des fichiers changent.
+  - **Dans le Studio** : le nombre d'éléments et le lien « mettre à jour » s'affichent sous le nom du projet.
+
 ### Unité 3D
 
 - **Blender sans écran** : Blender tourne *sur le serveur*. Le PC et le téléphone n'affichent que le résultat, sans rien calculer.

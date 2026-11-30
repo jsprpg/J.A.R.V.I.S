@@ -223,6 +223,119 @@ async def code_history(slug: str, who: str = Auth):
     return db.conversation(f"code-{slug}")[-80:]
 
 
+@router.get("/api/code/{slug}/extras")
+async def code_extras(slug: str, who: str = Auth):
+    """État du mode objectif, de l'environnement Linux clos et du graphe du projet."""
+    from . import codegraph, goalmode, sandbox
+    _code(codeunit.project, slug)
+    st = sandbox.status()
+    return {"goal": goalmode.public(slug), "graph": codegraph.info(slug),
+            "sandbox": {**{k: v for k, v in st.items() if k != "t"}, "container": sandbox.container_status(slug)}}
+
+
+class GoalIn(BaseModel):
+    goal: str = ""
+
+
+class NoteIn(BaseModel):
+    text: str
+
+
+@router.post("/api/code/{slug}/goal")
+async def goal_start(slug: str, body: GoalIn, who: str = Auth):
+    from . import goalmode
+    _code(codeunit.project, slug)
+    try:
+        return goalmode.start(slug, body.goal)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@router.post("/api/code/{slug}/goal/pause")
+async def goal_pause(slug: str, who: str = Auth):
+    from . import goalmode
+    return goalmode.pause(slug)
+
+
+@router.post("/api/code/{slug}/goal/stop")
+async def goal_stop(slug: str, who: str = Auth):
+    from . import goalmode
+    return goalmode.pause(slug, final=True)
+
+
+@router.post("/api/code/{slug}/goal/note")
+async def goal_note(slug: str, body: NoteIn, who: str = Auth):
+    from . import goalmode
+    try:
+        return goalmode.note(slug, body.text)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.delete("/api/code/{slug}/goal")
+async def goal_clear(slug: str, who: str = Auth):
+    from . import goalmode
+    goalmode.clear(slug)
+    return {"ok": True}
+
+
+class SandboxIn(BaseModel):
+    action: str
+
+
+@router.post("/api/code/{slug}/sandbox")
+async def sandbox_action(slug: str, body: SandboxIn, who: str = Auth):
+    import asyncio
+    from . import sandbox
+    p = _code(codeunit.project, slug)
+    try:
+        if body.action == "start":
+            if not p.get("exec"):
+                raise HTTPException(400, "Activez d'abord l'exécution pour ce projet.")
+            text = await asyncio.to_thread(sandbox.start, slug, codeunit._base(slug))
+        elif body.action == "stop":
+            text = "Arrêté." if await asyncio.to_thread(sandbox.stop, slug) else "Déjà arrêté."
+        elif body.action == "reset":
+            await asyncio.to_thread(sandbox.reset, slug)
+            text = "Environnement supprimé : il sera recréé à neuf au prochain lancement."
+        else:
+            raise HTTPException(400, "Action inconnue")
+    except sandbox.SandboxError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "text": text, "container": sandbox.container_status(slug)}
+
+
+@router.post("/api/code/sandbox/build")
+async def sandbox_build(who: str = Auth):
+    import asyncio
+    from . import sandbox
+    st = sandbox.status(force=True)
+    if not st["docker"]:
+        raise HTTPException(400, st["error"] or "Docker indisponible.")
+    asyncio.get_running_loop().create_task(sandbox.build_image())
+    return {"ok": True}
+
+
+@router.get("/api/code/{slug}/photos/{name}")
+async def code_photo(slug: str, name: str, who: str = Auth):
+    from . import sandbox
+    try:
+        p = sandbox.photo_path(slug, name)
+    except sandbox.SandboxError as e:
+        raise HTTPException(404, str(e))
+    return FileResponse(p, media_type="image/png", headers={"X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/api/code/{slug}/graph")
+async def code_graph_build(slug: str, who: str = Auth):
+    from . import codegraph
+    _code(codeunit.project, slug)
+    try:
+        return await codegraph.ensure(slug, codeunit._base(slug), force=True)
+    except codegraph.GraphError as e:
+        raise HTTPException(400, str(e))
+
+
 @router.get("/api/code/{slug}/zip")
 async def code_zip(slug: str, who: str = Auth):
     data = _code(codeunit.zip_bytes, slug)
