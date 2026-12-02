@@ -327,7 +327,7 @@ async function send(text) {
   let reply = '';
   try {
     const payload = { message: text, conversation_id: convId, source: 'mobile', files: ready.map((p) => p.id),
-      client_tools: nativeApps() ? DEVICE_TOOLS : [] };
+      client_tools: nativeApps() ? deviceTools() : [] };
     const voice = newVoice();
     let r, said = '';
     try {
@@ -459,6 +459,15 @@ const DEVICE_TOOLS = [
   { type: 'function', function: { name: 'device_nav', description: 'Navigation du téléphone : retour, accueil, recents (applis récentes), notifications, reglages_rapides.',
     parameters: { type: 'object', properties: { ou: { type: 'string', enum: ['retour', 'accueil', 'recents', 'notifications', 'reglages_rapides'] } }, required: ['ou'] } } },
 ];
+// SMS mains libres : outil annoncé au serveur seulement quand l'option est activée sur ce téléphone
+const SMS_TOOL = { type: 'function', function: { name: 'device_sms_send', description: 'Envoie DIRECTEMENT un SMS depuis le téléphone (mains libres), sans appui de l’utilisateur. Seulement quand l’utilisateur te demande lui-même d’envoyer un message, avec le texte qu’il a dicté. Le destinataire est un nom de contact ou un numéro ; si plusieurs contacts correspondent, demande lequel.',
+  parameters: { type: 'object', properties: { destinataire: { type: 'string', description: 'Nom du contact ou numéro' },
+    texte: { type: 'string', description: 'Texte exact du message' } }, required: ['destinataire', 'texte'] } } };
+let smsOn = false;
+const sms = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.JarvisSms;
+function deviceTools() { return smsOn ? DEVICE_TOOLS.concat([SMS_TOOL]) : DEVICE_TOOLS; }
+async function refreshSms() { try { smsOn = !!(sms() && (await sms().smsStatus()).enabled); } catch { smsOn = false; } return smsOn; }
+refreshSms();
 const CONTROL = { device_screen: 'screen', device_tap: 'tap', device_type: 'type', device_scroll: 'scroll', device_nav: 'nav' };
 const MEDIA_TXT = { lecture_pause: 'Lecture / pause', suivant: 'Morceau suivant', precedent: 'Morceau précédent', stop: 'Lecture arrêtée', volume_plus: 'Volume monté', volume_moins: 'Volume baissé', muet: 'Son coupé / rétabli' };
 async function deviceTool(name, args) {
@@ -478,6 +487,10 @@ async function deviceTool(name, args) {
       return `${MEDIA_TXT[args.action] || 'Fait'} (volume ${r.volume}/${r.max}).`;
     }
     if (name === 'device_notifications') return await readNotifications(args);
+    if (name === 'device_sms_send') {
+      if (!sms()) return 'Envoi de SMS indisponible : mettez à jour l’application Jarvis.';
+      return (await sms().smsSend(args || {})).text;
+    }
     if (CONTROL[name]) {
       const A = assist();
       if (!A) return 'Contrôle des applis indisponible : mettez à jour l’application Jarvis.';
@@ -610,6 +623,7 @@ $('#menu-btn').onclick = () => {
   $('#set-version').textContent = `Application ${APP.version}` + (status ? ` · serveur ${status.version}` : '');
   paintPhone();
   paintAssist();
+  refreshSms().then((on) => ($('#set-sms').checked = on));
   $('#sheet').classList.remove('hidden');
   history.pushState({ overlay: 'sheet' }, '');
 };
@@ -687,6 +701,16 @@ $('#set-wake-test').onclick = async (e) => {
   e.target.disabled = false;
 };
 $('#set-control').onclick = () => assist()?.openControlSettings();
+$('#set-sms').onchange = async (e) => {
+  const want = e.target.checked;
+  try {
+    const r = await sms().smsSet({ enabled: want });
+    smsOn = r.enabled;
+    e.target.checked = r.enabled;
+    if (want && !r.enabled) toast(r.telephony === false ? 'Ce téléphone ne peut pas envoyer de SMS.' : 'Autorisations SMS et contacts refusées : l’envoi direct reste désactivé.', 'error', 6000);
+    else if (want) toast('SMS mains libres activé : Jarvis enverra les SMS que vous lui dictez.', '', 5000);
+  } catch (err) { e.target.checked = false; toast(err.message || String(err), 'error'); }
+};
 // « Hey Jarvis » entendu : Jarvis se tait s'il parlait et écoute la demande
 assist()?.addListener('wake', () => {
   if (rec) return;

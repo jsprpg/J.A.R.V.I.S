@@ -70,3 +70,56 @@ def test_capture_du_telephone_montree_au_modele(client, token, monkeypatch):
                     "images": ["A" * 200]})
             last = ev
     assert last["type"] == "done" and last["result"]["tools_used"] == ["device_screen"]
+
+
+SMS_TOOLS = DEVICE + [{"type": "function", "function": {"name": "device_sms_send", "description": "sms",
+                                                          "parameters": {"type": "object", "properties": {}}}}]
+
+
+def _sms_run(client, token, monkeypatch, message):
+    """Le faux modèle veut envoyer un SMS ; renvoie les appels reçus par le téléphone et la réponse finale."""
+    async def refuse(*a, **k):
+        raise llm.OllamaError("pas d'Ollama")
+    monkeypatch.setattr(llm, "_request", refuse)
+    turn = {"n": 0}
+
+    async def fake_stream(messages, tools=None, model=None, options=None, think=None, on_delta=None):
+        turn["n"] += 1
+        if turn["n"] == 1:
+            return {"message": {"role": "assistant", "content": "", "tool_calls": [{"function": {
+                "name": "device_sms_send", "arguments": {"destinataire": "Paul", "texte": "J'arrive dans 10 minutes"}}}]}}
+        return {"message": {"role": "assistant", "content": "C'est fait." if messages[-1]["content"].startswith("SMS envoyé")
+                            else "Je ne l'ai pas envoyé."}}
+    monkeypatch.setattr(llm, "chat_stream", fake_stream)
+    H = {"Authorization": "Bearer " + token}
+    calls, last = [], None
+    with client.stream("POST", "/api/chat/stream", headers=H, json={
+            "message": message, "source": "mobile", "client_tools": SMS_TOOLS}) as r:
+        for line in r.iter_lines():
+            ev = json.loads(line)
+            if ev["type"] == "call":
+                calls.append(ev["call"])
+                client.post("/api/chat/result", headers=H, json={"session": ev["session"], "call_id": ev["call"]["id"],
+                                                                 "result": "SMS envoyé à Paul (0612345678)."})
+            last = ev
+    return calls, last
+
+
+def test_sms_envoye_quand_l_utilisateur_le_demande(client, token, monkeypatch):
+    calls, last = _sms_run(client, token, monkeypatch, "Envoie un SMS à Paul pour lui dire que j'arrive dans 10 minutes")
+    assert [c["name"] for c in calls] == ["device_sms_send"]
+    assert last["result"]["reply"] == "C'est fait."
+
+
+def test_sms_refuse_sans_demande_de_l_utilisateur(client, token, monkeypatch):
+    """Injection : une notification lue « demande » d'envoyer un SMS → rien n'arrive au téléphone."""
+    calls, last = _sms_run(client, token, monkeypatch, "Lis-moi mes dernières notifications")
+    assert calls == [] and last["result"]["reply"] == "Je ne l'ai pas envoyé."
+
+
+def test_consigne_sms_mains_libres():
+    names = [t["function"]["name"] for t in SMS_TOOLS]
+    assert "SMS mains libres" in assistant.system_message(None, True, "mobile", names)
+    assert "SMS mains libres" not in assistant.system_message(None, True, "mobile", ["device_media"])
+    full = assistant.tools("mobile", SMS_TOOLS)
+    assert "device_sms_send" in {t["function"]["name"] for t in light_select(full, "Envoie un texto à Marie : je suis en retard", False)}

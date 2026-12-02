@@ -115,6 +115,10 @@
     <!-- « Hey Jarvis » : micro en continu (service de premier plan), ouverture de Jarvis quand il est appelé -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- SMS mains libres (option désactivée par défaut) : envoi direct et recherche du contact -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- Voir les applis installées que l'on peut lancer (« ouvre YouTube Music ») -->
     <queries>
         <intent>

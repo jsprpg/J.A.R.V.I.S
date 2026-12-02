@@ -381,6 +381,14 @@ Jarvis existe aussi sur votre téléphone Android. On y retrouve la boule animé
   - **Depuis une autre appli** : Jarvis passe au premier plan si le **contrôle des applis** est activé. Sinon, une notification « Je vous écoute » s'affiche, à toucher.
   - **Réglages** : la **sensibilité** se règle, et **Tester** écoute 4 secondes puis affiche le score obtenu. Le modèle a été entraîné sur une prononciation anglaise (« hé djarvis ») : si le mot passe mal, baissez la sensibilité.
   - **Batterie** : l'écoute en continu consomme un peu.
+- **SMS mains libres** (Réglages ⋮, désactivé par défaut ; demande les autorisations SMS et contacts) :
+  - **Pour qui** : en voiture avec un kit mains libres. « Envoie à Paul que j'arrive dans 10 minutes » : Jarvis **envoie le SMS directement**, sans que vous touchiez le téléphone, puis dit à qui et quoi.
+  - **Où le retrouver** : le message passe par Android et apparaît dans votre appli Messages comme un SMS envoyé. Les SMS sont utilisés par défaut ; WhatsApp ou une autre appli seulement si vous la nommez.
+  - **Garde-fous** :
+    - un SMS ne part que si **votre propre demande** dit d'envoyer un message. Le serveur le vérifie : un texte lu dans une notification, un e-mail ou à l'écran ne peut jamais en déclencher un ;
+    - si plusieurs contacts correspondent, ou aucun, Jarvis demande au lieu d'envoyer ;
+    - les numéros courts et surtaxés sont refusés ;
+    - 3 SMS au plus par demande, et 3 par minute.
 - **Contrôle des applis** (Réglages ⋮ → **Autoriser**, puis activer « Jarvis — contrôle des applis » dans l'écran Accessibilité d'Android) :
   - **Exemples** : « envoie à Paul sur WhatsApp que j'arrive », « active le Bluetooth », « ajoute du lait à ma liste dans Keep ».
   - **Comment il s'y prend** : Jarvis utilise vos applis comme vous. Il les ouvre, lit l'écran, appuie, écrit, fait défiler et revient en arrière, en vérifiant l'écran après chaque action.
