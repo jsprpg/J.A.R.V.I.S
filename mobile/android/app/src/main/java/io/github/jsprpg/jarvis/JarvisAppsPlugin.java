@@ -82,20 +82,43 @@ public class JarvisAppsPlugin extends Plugin {
         return out;
     }
 
+    /** Noms français ↔ noms anglais des applis courantes (téléphone réglé dans l'une ou l'autre langue). */
+    private static final String[][] ALIASES = {
+            {"horloge", "clock", "reveil", "alarme", "minuteur"}, {"parametres", "settings", "reglages"},
+            {"appareil photo", "camera"}, {"photos", "galerie", "gallery"}, {"messages", "sms", "textos"},
+            {"telephone", "phone", "appels"}, {"contacts", "repertoire"}, {"agenda", "calendar", "calendrier"},
+            {"calculatrice", "calculator"}, {"fichiers", "files", "gestionnaire de fichiers"},
+            {"navigateur", "chrome", "browser"}, {"meteo", "weather"}, {"musique", "music"},
+            {"enregistreur", "recorder", "dictaphone"}, {"youtube music", "yt music", "ytmusic"},
+            {"maps", "google maps", "plans", "carte"}, {"play store", "google play", "store"},
+    };
+
+    private static List<String> variants(String want) {
+        List<String> out = new ArrayList<>();
+        out.add(want);
+        for (String[] group : ALIASES) {
+            for (String g : group) {
+                if (g.equals(want)) {
+                    for (String x : group) if (!out.contains(x)) out.add(x);
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
     private App find(String name) {
-        String want = norm(name);
-        if (want.equals("yt music") || want.equals("ytmusic")) want = "youtube music";
-        if (want.equals("maps") || want.equals("google maps")) want = "maps";
-        if (want.equals("reglages") || want.equals("parametres")) want = "parametres";
         List<App> apps = launcherApps();
         App best = null;
         int bestScore = 0;
-        for (App a : apps) {
-            String n = norm(a.name);
-            int score = n.equals(want) ? 100 : n.startsWith(want) ? 80 - n.length() / 10
-                    : n.contains(want) ? 60 - n.length() / 10 : a.pkg.toLowerCase(Locale.ROOT).contains(want.replace(" ", "")) ? 40 : 0;
-            if (want.equals("parametres") && (n.equals("settings") || n.equals("parametres"))) score = 100;
-            if (score > bestScore) { bestScore = score; best = a; }
+        for (String want : variants(norm(name))) {
+            for (App a : apps) {
+                String n = norm(a.name);
+                int score = n.equals(want) ? 100 : n.startsWith(want) ? 80 - n.length() / 10
+                        : n.contains(want) ? 60 - n.length() / 10
+                        : a.pkg.toLowerCase(Locale.ROOT).contains(want.replace(" ", "")) ? 40 : 0;
+                if (score > bestScore) { bestScore = score; best = a; }
+            }
         }
         return best;
     }

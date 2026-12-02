@@ -1,1 +1,1 @@
-window.JARVIS_APP = { version: "1.4.0", code: 10400 };
+window.JARVIS_APP = { version: "1.5.0", code: 10500 };

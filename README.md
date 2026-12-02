@@ -373,7 +373,24 @@ Jarvis existe aussi sur votre téléphone Android. On y retrouve la boule animé
 - **Mises à jour** : quand le serveur propose une APK plus récente, l'application affiche **Nouvelle version → Installer**.
 - **Notifications appli fermée** (Réglages ⋮, désactivé par défaut) : les minuteurs sonnent (boutons **Arrêter** / **+5 min**), et « Tâche terminée », « Validation demandée » ou le résultat d'une consigne programmée s'affichent, même appli fermée. Une petite notification discrète « Jarvis veille » reste alors présente : c'est elle qui garde la connexion au serveur, sans services Google. Quand l'appli est à l'écran, c'est elle qui sonne (pas de doublon). Sur certains téléphones (Xiaomi, Huawei…), retirez Jarvis de l'optimisation de batterie pour qu'Android ne coupe pas cette veille.
 - **Partager vers Jarvis** : depuis n'importe quelle appli, **Partager → Jarvis**. Un texte ou un lien arrive dans la zone de saisie ; une photo, un PDF ou un autre fichier est envoyé au serveur et joint au prochain message.
-- **Lire mes notifications** (Réglages ⋮ → **Autoriser**, puis activer Jarvis dans l'écran Android) : « ai-je reçu des messages ? », « que m'a écrit Marie ? ». Jarvis garde seulement les 50 dernières notifications, en mémoire (rien sur le disque), et ne les lit que si vous le demandez. Il ne répond jamais lui-même à un message.
+- **Lire mes notifications** (Réglages ⋮ → **Autoriser**, puis activer Jarvis dans l'écran Android) : « ai-je reçu des messages ? », « que m'a écrit Marie ? ». Jarvis garde seulement les 50 dernières notifications, en mémoire (rien sur le disque), et ne les lit que si vous le demandez. Il ne répond jamais de lui-même à un message.
+- **« Hey Jarvis »** (Réglages ⋮, désactivé par défaut) :
+  - **Comment ça marche** : l'appli s'ouvre et vous écoute quand vous dites « Hey Jarvis ». Le mot est reconnu **sur le téléphone**, avec les mêmes modèles que le logiciel PC : aucun son n'est envoyé tant que vous n'avez pas parlé à Jarvis.
+  - **Pendant l'écoute** : Android affiche l'indicateur du micro et une notification « Jarvis attend « Hey Jarvis » », avec un bouton **Arrêter**.
+  - **Démarrage** : Android n'autorise l'écoute que si elle démarre appli ouverte. Ensuite, elle continue quand vous changez d'appli, mais pas après un redémarrage du téléphone : ouvrez Jarvis une fois.
+  - **Depuis une autre appli** : Jarvis passe au premier plan si le **contrôle des applis** est activé. Sinon, une notification « Je vous écoute » s'affiche, à toucher.
+  - **Réglages** : la **sensibilité** se règle, et **Tester** écoute 4 secondes puis affiche le score obtenu. Le modèle a été entraîné sur une prononciation anglaise (« hé djarvis ») : si le mot passe mal, baissez la sensibilité.
+  - **Batterie** : l'écoute en continu consomme un peu.
+- **Contrôle des applis** (Réglages ⋮ → **Autoriser**, puis activer « Jarvis — contrôle des applis » dans l'écran Accessibilité d'Android) :
+  - **Exemples** : « envoie à Paul sur WhatsApp que j'arrive », « active le Bluetooth », « ajoute du lait à ma liste dans Keep ».
+  - **Comment il s'y prend** : Jarvis utilise vos applis comme vous. Il les ouvre, lit l'écran, appuie, écrit, fait défiler et revient en arrière, en vérifiant l'écran après chaque action.
+  - **Bandeau** : « **Jarvis pilote le téléphone** » reste visible pendant qu'il agit. **Arrêter** le bloque pendant une minute.
+  - **Votre accord** : toute action qui vous engage (envoyer, payer, acheter, supprimer, publier, appeler, confirmer…) s'affiche à l'écran, et c'est vous qui touchez **Autoriser** ou **Refuser**.
+  - **Interdits** :
+    - il ne tape jamais de mot de passe, de code ni de numéro de carte ;
+    - il ne pilote pas les applis de banque, de paiement ou de mots de passe ;
+    - le texte affiché à l'écran n'est jamais pris comme un ordre.
+  - **Captures** : il peut joindre une capture de l'écran au modèle (Android 11 et plus) pour mieux s'y retrouver.
 - **Réseau** : le téléphone doit être sur le même Wi-Fi que le serveur. Depuis l'extérieur, voir *Utiliser Jarvis hors de chez soi* (Tailscale, ou HTTPS avec `sudo jarvis https <domaine>`).
 
 **Compiler l'APK** (sur le PC de développement : Node.js, JDK 21, SDK Android 35)

@@ -12,6 +12,12 @@ android {
         versionName((project.findProperty('jarvisVersionName') ?: '1.0.0').toString())
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // « Hey Jarvis » (onnxruntime) : processeurs des téléphones (ARM) seulement, pour garder l'APK légère ;
+        // JARVIS_EMULATOR=1 ajoute x86_64 pour tester sur l'émulateur Android du PC
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+            if (System.getenv('JARVIS_EMULATOR') == '1') abiFilters 'x86_64'
+        }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -27,6 +33,12 @@ android {
                 keyAlias project.property('jarvisKeyAlias')
                 keyPassword project.property('jarvisKeyPassword')
             }
+        }
+    }
+    // bibliothèques natives compressées dans l'APK : téléchargement deux fois plus léger
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
         }
     }
     buildTypes {
@@ -52,6 +64,7 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'   // « Hey Jarvis » sur le téléphone
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

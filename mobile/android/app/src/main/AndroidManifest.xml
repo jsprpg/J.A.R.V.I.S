@@ -56,6 +56,26 @@
             </intent-filter>
         </receiver>
 
+        <!-- « Hey Jarvis » : écoute du mot d'activation, reconnu sur le téléphone (rien n'est envoyé) -->
+        <service
+            android:name=".JarvisWakeService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Contrôle des applis : seulement si l'utilisateur l'active dans les réglages d'accessibilité d'Android -->
+        <service
+            android:name=".JarvisControlService"
+            android:label="Jarvis — contrôle des applis"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/jarvis_control" />
+        </service>
+
         <!-- Lecture des notifications reçues : seulement si l'utilisateur l'autorise dans les réglages Android -->
         <service
             android:name=".JarvisNotificationListener"
@@ -92,6 +112,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- « Hey Jarvis » : micro en continu (service de premier plan), ouverture de Jarvis quand il est appelé -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- Voir les applis installées que l'on peut lancer (« ouvre YouTube Music ») -->
     <queries>
         <intent>

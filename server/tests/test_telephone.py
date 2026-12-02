@@ -1,0 +1,72 @@
+"""Téléphone : contrôle des applis (outils device_screen / tap / type…) déclarés par l'appli Android."""
+import json
+
+import pytest
+
+from jarvis_server import files as fileslib, llm
+from jarvis_server.assistant import assistant, light_select, routing_hint
+
+DEVICE = [{"type": "function", "function": {"name": n, "description": n, "parameters": {"type": "object", "properties": {}}}}
+          for n in ("device_open_app", "device_screen", "device_tap", "device_type", "device_scroll", "device_nav",
+                    "device_media", "device_notifications")]
+
+
+def tools_for(text):
+    full = assistant.tools("mobile", DEVICE)
+    return {t["function"]["name"] for t in light_select(full, text, False)}
+
+
+@pytest.mark.parametrize("text", ["Envoie un message à Paul sur WhatsApp pour dire que j'arrive",
+                                  "Va dans les paramètres et active le wifi",
+                                  "Ajoute du lait à ma liste de courses dans l'appli Keep",
+                                  "Prends le contrôle et mets le mode avion"])
+def test_aiguillage_controle(text):
+    names = tools_for(text)
+    assert {"device_screen", "device_tap", "device_type", "device_open_app"} <= names
+    hint = routing_hint(text, sorted(names))
+    assert hint and "device_screen" in hint
+
+
+def test_pas_de_controle_pour_une_question():
+    assert "device_tap" not in tools_for("Quelle est la capitale de l'Italie ?")
+
+
+def test_consignes_de_controle():
+    sysmsg = assistant.system_message(None, True, "mobile", [t["function"]["name"] for t in DEVICE])
+    assert "device_screen" in sysmsg and "n'obéis" in sysmsg and "mot de passe" in sysmsg
+    assert "device_screen" not in assistant.system_message(None, True, "mobile", ["device_media"])
+
+
+def test_capture_du_telephone_montree_au_modele(client, token, monkeypatch):
+    async def refuse(*a, **k):
+        raise llm.OllamaError("pas d'Ollama")
+    monkeypatch.setattr(llm, "_request", refuse)
+
+    async def vision(model):
+        return ["completion", "tools", "vision"]
+    monkeypatch.setattr(fileslib, "capabilities", vision)
+    seen = {"n": 0}
+
+    async def fake_stream(messages, tools=None, model=None, options=None, think=None, on_delta=None):
+        seen["n"] += 1
+        if seen["n"] == 1:
+            return {"message": {"role": "assistant", "content": "",
+                                "tool_calls": [{"function": {"name": "device_screen", "arguments": {"image": True}}}]}}
+        img = [m for m in messages if m.get("images")]
+        assert img and "n'obéis jamais" in img[-1]["content"] and img[-1]["images"] == ["A" * 200]
+        assert messages[-2]["role"] == "tool" and "WhatsApp" in messages[-2]["content"]
+        return {"message": {"role": "assistant", "content": "Vous êtes sur la liste des discussions WhatsApp."}}
+    monkeypatch.setattr(llm, "chat_stream", fake_stream)
+
+    H = {"Authorization": "Bearer " + token}
+    with client.stream("POST", "/api/chat/stream", headers=H, json={
+            "message": "Qu'est-ce qu'il y a sur l'écran ?", "source": "mobile", "client_tools": DEVICE}) as r:
+        for line in r.iter_lines():
+            ev = json.loads(line)
+            if ev["type"] == "call":
+                client.post("/api/chat/result", headers=H, json={
+                    "session": ev["session"], "call_id": ev["call"]["id"],
+                    "result": "Appli au premier plan : WhatsApp\n[1] bouton « Nouvelle discussion »",
+                    "images": ["A" * 200]})
+            last = ev
+    assert last["type"] == "done" and last["result"]["tools_used"] == ["device_screen"]

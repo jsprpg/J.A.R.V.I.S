@@ -4,4 +4,6 @@
     <string name="title_activity_main">Jarvis</string>
     <string name="package_name">io.github.jsprpg.jarvis</string>
     <string name="custom_url_scheme">io.github.jsprpg.jarvis</string>
+    <string name="control_summary">Jarvis peut utiliser vos applis à votre demande</string>
+    <string name="control_description">Quand vous le lui demandez, Jarvis lit l\'écran, appuie, écrit et fait défiler dans vos applis pour accomplir une tâche. Un bandeau « Jarvis pilote le téléphone » reste visible pendant qu\'il agit, avec un bouton Arrêter. Il vous demande votre accord à l\'écran avant toute action qui vous engage (envoyer, payer, supprimer, publier, appeler…). Il ne tape jamais de mot de passe, de code ni de numéro de carte, et ne pilote pas les applis de banque, de paiement ou de mots de passe.</string>
 </resources>
