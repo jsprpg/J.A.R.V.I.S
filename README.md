@@ -367,6 +367,15 @@ Jarvis existe aussi sur votre téléphone Android. On y retrouve la boule animé
 **Utilisation**
 
 - **Parler** : touchez le micro ou la boule. L'enregistrement s'arrête tout seul après un silence. Le micro fonctionne même si le serveur est en simple `http://` sur le réseau local.
+- **Tout activer en une fois** (Réglages ⋮, en haut) : un seul bouton pour tout préparer.
+  - **Autorisations** : Android affiche à la suite celles du micro, des notifications, des SMS, des contacts et de l'agenda. Jarvis active ensuite « Hey Jarvis », les notifications appli fermée et les SMS mains libres.
+  - **Accès spéciaux** : Android ne les accorde pas par une simple fenêtre. Jarvis ouvre donc, l'un après l'autre, chaque écran concerné : contrôle des applis, lecture des notifications, Ne pas déranger, réglages système (luminosité), batterie. Activez Jarvis, puis revenez : il passe tout seul au suivant.
+  - **Suivi** : la liste montre ✓ pour ce qui est prêt et ○ pour ce qui manque. Le bouton affiche **Tout est prêt** quand il ne manque plus rien.
+- **Actions en arrière-plan**, sans rien ouvrir à l'écran :
+  - **Ce qu'il fait** : régler une alarme ou un minuteur de l'appli Horloge, allumer ou éteindre la lampe torche, activer ou couper Ne pas déranger, régler la luminosité, ajouter un événement à l'agenda du téléphone.
+  - **Exemples** : « mets une alarme sur le téléphone à 7 h 45 », « allume la lampe », « active ne pas déranger ».
+  - **Priorité** : Jarvis passe toujours par ces actions (ou les SMS mains libres, la musique) avant de piloter l'écran.
+  - **Retour à l'écran de Jarvis** : quand il doit vraiment utiliser une autre appli, il revient de lui-même à la conversation une fois la tâche finie.
 - **Mode conversation** (Réglages ⋮) : après chaque réponse, Jarvis vous écoute à nouveau.
 - **Joindre** : le trombone propose une photo, l'appareil photo ou un fichier. Jarvis le lit comme sur le panel.
 - **Affichage** : « montre-moi la vidéo de… » ouvre la vidéo dans l'application. Les pages web s'ouvrent dans le navigateur du téléphone.

@@ -527,6 +527,20 @@ async def answer(text: str, source: str, ctx: dict[str, Any], client_names: list
                 res = str(await client_call("device_media", {"action": action}))
                 return _result(res if _failed(res) else reply, "device_media")
 
+    # téléphone, en arrière-plan : lampe torche et Ne pas déranger
+    if "device_phone_action" in names and client_call:
+        m = _full(r"(?P<v>allume|active|[ée]teins|[ée]teint|coupe|d[ée]sactive)(?: la)? (?:lampe(?: torche)?|torche|flash)", t)
+        if m:
+            on = m["v"].lower() in ("allume", "active")
+            res = str(await client_call("device_phone_action", {"action": "lampe", "actif": on}))
+            return _result(res if _failed(res) else ("Lampe allumée." if on else "Lampe éteinte."), "device_phone_action")
+        m = _full(r"(?P<v>active|mets|met|coupe|d[ée]sactive|enl[eè]ve)(?: le)?(?: mode)? ne pas d[ée]ranger", t)
+        if m:
+            on = m["v"].lower() in ("active", "mets", "met")
+            res = str(await client_call("device_phone_action", {"action": "ne_pas_deranger", "actif": on}))
+            return _result(res if _failed(res) or res.startswith("Accès") else
+                           ("Ne pas déranger activé." if on else "Ne pas déranger désactivé."), "device_phone_action")
+
     m = _full(TIMER_RE, t)
     if m:
         out = await timers.call_tool("timer_create", {"duree": _dur_text(m["d"])}, source)

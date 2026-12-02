@@ -1,17 +1,17 @@
 # Graph Report - J.A.R.V.I.S  (2026-12-02)
 
 ## Corpus Check
-- 136 files · ~206,110 words
+- 137 files · ~208,683 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 28 file(s) not represented in the graph (top: .xml 12, .onnx 7, (none) 6)
 
 ## Summary
-- 3199 nodes · 8033 edges · 130 communities (94 shown, 36 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 277 edges (avg confidence: 0.86)
+- 3238 nodes · 8142 edges · 137 communities (101 shown, 36 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 279 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `b1ae6bad`
+- Built from commit: `0b6d3883`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -49,7 +49,7 @@
 - Gestionnaire d'intégrations
 - test_flux.py
 - .c
-- cfg
+- approvals.py
 - Application Android : dépendances npm
 - Intégrations Meta (Instagram, Messenger)
 - test_voix.py
@@ -58,7 +58,6 @@
 - test_appareil.py
 - API : intégrations et réglages
 - JarvisControlService
-- JarvisAppsPlugin
 - Discord : commandes de l'application
 - Client PC : lien avec Blender
 - run
@@ -67,30 +66,30 @@
 - codeunit.py
 - Intégration Slack
 - Boule animée (panel web)
-- sandbox.py
+- test_sauvegardes.py
 - studio3d.py
 - backup.py
 - memauto.py
 - android.content.Context
-- delete
+- json
 - Installeur Windows (install.ps1)
 - JarvisLiveService
 - assistant.py
-- _hardware
+- running_models
 - MainActivity.java
 - Canal en direct (bus d'évènements)
 - Minuteurs programmables
 - assistant.py
 - goalmode.py
-- TimerWatch
+- app.py
 - Client PC : mise à jour automatique
 - _builtin
 - Any
 - mobile.py
 - _Handler
-- WebhookIntegration
+- sys
 - .request
-- routes_backup.py
+- JarvisDevicePlugin
 - browser.py
 - WakeWordDetector
 - devicectl.py
@@ -107,32 +106,39 @@
 - Proxy
 - engine
 - call_tool
-- lifespan
+- typing
 - ExampleInstrumentedTest.java
 - com.getcapacitor.PluginCall
 - Path
-- briefing
+- _st
 - FakeUser32
 - meteo.py
 - call_tool
 - android.content.Intent
-- _note_deadlines
+- test_initiatives.py
 - enter_engaging
-- _check_public
+- _HTMLText
 - cfg
 - clientlink.py
-- process
-- oauth_common.py
+- cfg
+- re
 - Config
-- codegraph.py
-- sources
-- Integration
-- GoogleIntegration
-- GmailBulk
+- _sms_run
+- jarvis_server/__init__.py
+- .c
+- CodeUnit
+- Unit3D
 - capabilities
-- google.py
-- stop_all
+- resume_on_boot
+- stop
+- _check_archive
 - _matcher
+- HomeAssistantIntegration
+- profile
+- delete
+- check_confirmation
+- lru_victims
+- test_modele_injoignable_n_est_pas_un_cycle_vide
 
 ## God Nodes (most connected - your core abstractions)
 1. `Database` - 46 edges
@@ -140,10 +146,10 @@
 3. `VoiceEngine` - 36 edges
 4. `Integration` - 32 edges
 5. `Api` - 31 edges
-6. `JarvisAssistPlugin` - 27 edges
-7. `esc()` - 27 edges
-8. `JarvisLiveService` - 26 edges
-9. `answer()` - 26 edges
+6. `JarvisAssistPlugin` - 28 edges
+7. `answer()` - 27 edges
+8. `esc()` - 27 edges
+9. `JarvisLiveService` - 26 edges
 10. `ToolDef` - 26 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -164,15 +170,15 @@
 - 2-file cycle: `server/jarvis_server/approvals.py -> server/jarvis_server/browser.py -> server/jarvis_server/approvals.py`
 - 2-file cycle: `server/jarvis_server/approvals.py -> server/jarvis_server/goalmode.py -> server/jarvis_server/approvals.py`
 
-## Communities (130 total, 36 thin omitted)
+## Communities (137 total, 36 thin omitted)
 
 ### Community 0 - "Pont Blender (bridge.py, dans Blender)"
 Cohesion: 0.07
 Nodes (50): _add_all(), _apply_size(), _auto_camera(), _base_dims(), _bounds(), _box(), _check_code(), _clear_default_cube() (+42 more)
 
 ### Community 1 - "Cerveau de l'assistant + recherche web + onglets"
-Cohesion: 0.12
-Nodes (22): _weather(), _bing(), _bing_url(), Blocked, call_tool(), cfg(), _challenge(), _ddg_url() (+14 more)
+Cohesion: 0.18
+Nodes (15): _bing(), _bing_url(), Blocked, _challenge(), _ddg_url(), _duckduckgo(), _get(), _norm() (+7 more)
 
 ### Community 2 - "Panel web (app.js)"
 Cohesion: 0.06
@@ -183,8 +189,8 @@ Cohesion: 0.07
 Nodes (5): Database, _now(), Job, JobManager, runner()
 
 ### Community 4 - "answer"
-Cohesion: 0.17
-Nodes (14): answer(), chunk_lines(), _compute(), _domain(), _extract(), _fmt_num(), _line(), _norm() (+6 more)
+Cohesion: 0.11
+Nodes (17): answer(), chunk_lines(), _compute(), _domain(), _extract(), _fmt_num(), GmailBulk, worker() (+9 more)
 
 ### Community 5 - "oauth.py"
 Cohesion: 0.18
@@ -192,51 +198,55 @@ Nodes (13): oauth_paste(), OAuthPasteIn, access_token(), app_credentials(), _cle
 
 ### Community 6 - "Application Android (www/app.js)"
 Cohesion: 0.06
-Nodes (75): add(), addFiles(), api(), applyAction(), assist(), autoGrow(), beep(), blobs (+67 more)
+Nodes (82): add(), addFiles(), api(), applyAction(), assist(), autoGrow(), beep(), blobs (+74 more)
+
+### Community 7 - "integrations/__init__.py"
+Cohesion: 0.14
+Nodes (4): Field, ToolDef, lifespan(), scheduler()
 
 ### Community 8 - "API du serveur : routes (main.py)"
-Cohesion: 0.09
-Nodes (36): browser_status(), client_latest(), conversation(), conversations(), download_apk(), download_client(), events(), file_raw() (+28 more)
+Cohesion: 0.07
+Nodes (45): revoke_api_token(), browser_status(), client_latest(), conversation(), conversations(), del_integration(), del_token(), delete() (+37 more)
 
 ### Community 9 - "Mises à jour (serveur)"
-Cohesion: 0.13
-Nodes (24): check(), _check_sync(), _clean_url(), client_local(), _download(), _git(), _http_json(), info() (+16 more)
+Cohesion: 0.06
+Nodes (36): BackupIn, backups_cancel_restore(), backups_create(), backups_delete(), backups_download(), backups_restart(), backups_restore(), backups_settings() (+28 more)
 
 ### Community 10 - "maildigest.py"
 Cohesion: 0.18
-Nodes (18): _classify(), create_draft(), _fallback(), _fmt_when(), _hints(), _is_own_report(), _llm_batch(), _memories() (+10 more)
+Nodes (18): _classify(), _fallback(), _fmt_when(), _hints(), _is_own_report(), _llm_batch(), _memories(), _note_deadlines() (+10 more)
 
 ### Community 11 - "Routes des unités (live, minuteurs, code, 3D)"
-Cohesion: 0.07
-Nodes (56): stop(), AgentIn, _code(), code_chat(), code_chat_stop(), code_create(), code_delete(), code_extras() (+48 more)
+Cohesion: 0.09
+Nodes (49): AgentIn, _code(), code_chat(), code_create(), code_delete(), code_extras(), code_file(), code_graph_build() (+41 more)
 
 ### Community 12 - "Onglets du logiciel PC (viewer.js)"
 Cohesion: 0.15
 Nodes (31): activate(), applyActions(), askAbout(), blocked(), button(), close(), closeAll(), embed() (+23 more)
 
 ### Community 13 - "API du serveur : modèles de requêtes"
-Cohesion: 0.07
-Nodes (33): close_session(), deliver(), add_memory(), add_url(), agents_stop_all(), approval_decide(), cancel_job(), chat() (+25 more)
+Cohesion: 0.08
+Nodes (28): create_draft(), agents_stop_all(), approval_decide(), cancel_job(), chat_continue(), ContinueIn, create(), CreateModelIn (+20 more)
 
 ### Community 14 - "Client PC : moteur vocal"
-Cohesion: 0.07
-Nodes (6): level_of(), read_wav(), UI, VoiceEngine, wav_bytes(), run()
+Cohesion: 0.08
+Nodes (3): UI, VoiceEngine, work()
 
 ### Community 15 - "jarvis_server/__main__.py"
-Cohesion: 0.32
-Nodes (8): create_api_token(), set_password(), cmd_passwd(), cmd_run(), cmd_setup(), cmd_status(), cmd_token(), main()
+Cohesion: 0.35
+Nodes (7): set_password(), cmd_passwd(), cmd_run(), cmd_setup(), cmd_status(), cmd_token(), main()
 
 ### Community 16 - "re"
-Cohesion: 0.09
-Nodes (23): answer(), _calc(), _count(), _dur_text(), _eval(), _expr(), _failed(), _full() (+15 more)
+Cohesion: 0.08
+Nodes (25): answer(), _calc(), _count(), _dur_text(), _eval(), _expr(), _failed(), _full() (+17 more)
 
 ### Community 17 - "llm.py"
-Cohesion: 0.07
-Nodes (32): _bad_tool_call(), _base(), base_ctx(), chat(), chat_stream(), context_for(), create_model(), delete_model() (+24 more)
+Cohesion: 0.17
+Nodes (18): _bad_tool_call(), _base(), chat(), chat_stream(), create_model(), delete_model(), list_models(), OllamaError (+10 more)
 
 ### Community 18 - "voice.py"
-Cohesion: 0.08
-Nodes (9): main(), find_blender(), _version_key(), resource_path(), embed_for(), _yt_time(), list_input_devices(), list_local_voices() (+1 more)
+Cohesion: 0.24
+Nodes (6): level_of(), list_input_devices(), list_local_voices(), read_wav(), _thumb_b64(), wav_bytes()
 
 ### Community 19 - "Installeur Linux (install.sh)"
 Cohesion: 0.22
@@ -244,23 +254,15 @@ Nodes (32): ask_secret(), banner(), choose_options(), configure(), detect_system
 
 ### Community 20 - "Voix du serveur : Whisper et synthèse"
 Cohesion: 0.14
-Nodes (19): stt(), tts(), _decode(), _download(), _edge(), _engine_installed(), _kokoro(), _kokoro_model() (+11 more)
-
-### Community 21 - "Client PC : API de la fenêtre"
-Cohesion: 0.06
-Nodes (4): Api, _web_url(), load(), save()
-
-### Community 22 - "Client PC : connexion au serveur"
-Cohesion: 0.11
-Nodes (3): JarvisServer, ServerError, work()
+Nodes (20): stt(), tts(), _decode(), _download(), _edge(), _engine_installed(), _kokoro(), _kokoro_model() (+12 more)
 
 ### Community 23 - "Visionneuse 3D (three.js)"
 Cohesion: 0.10
 Nodes (4): DEFAULT_MAT(), load(), mount(), stats()
 
 ### Community 24 - "files.py"
-Cohesion: 0.15
-Nodes (16): chunkify(), _complete(), _fmt_t(), _from_video_site(), _group(), _is_video_site(), _loc_range(), _meta_line() (+8 more)
+Cohesion: 0.09
+Nodes (27): assemble(), _audio_array(), chunkify(), _complete(), context_for(), _drop_menus(), _embed(), _fmt_t() (+19 more)
 
 ### Community 25 - "Intégration e-mail IMAP/SMTP"
 Cohesion: 0.10
@@ -271,28 +273,28 @@ Cohesion: 0.07
 Nodes (50): _add_all(), _apply_size(), _auto_camera(), _base_dims(), _bounds(), _box(), _check_code(), _clear_default_cube() (+42 more)
 
 ### Community 27 - "Client PC : visionneuse d'onglets"
-Cohesion: 0.14
-Nodes (5): kind_of(), LocalServer, _oembed_title(), probe(), Viewer
+Cohesion: 0.18
+Nodes (3): kind_of(), LocalServer, Viewer
 
 ### Community 28 - "os"
 Cohesion: 0.22
 Nodes (6): _known_folder(), test_dossiers_connus_reels(), detect(), _gpu(), ram_gb(), _run()
 
 ### Community 29 - "fileops.py"
-Cohesion: 0.16
+Cohesion: 0.17
 Nodes (25): _alias(), _ask(), check_read(), check_write(), _describe(), _existing(), FileError, home() (+17 more)
 
 ### Community 31 - "test_flux.py"
-Cohesion: 0.15
-Nodes (10): SentenceSplitter, speakable(), split(), test_flux_avec_outil_de_l_appareil(), refuse(), test_long_debut_coupe_a_la_virgule(), test_nombres_non_coupes(), test_phrases_regroupees_et_propres() (+2 more)
+Cohesion: 0.08
+Nodes (20): close_session(), deliver(), open_session(), SentenceSplitter, speakable(), chat(), chat_result(), chat_stream() (+12 more)
 
 ### Community 32 - ".c"
-Cohesion: 0.14
-Nodes (4): _chunks(), DiscordIntegration, on_message(), TelegramIntegration
+Cohesion: 0.19
+Nodes (3): _chunks(), DiscordIntegration, on_message()
 
-### Community 34 - "cfg"
-Cohesion: 0.27
-Nodes (8): auto_install_on_boot(), available(), cfg(), _install_sync(), installed(), start_install(), status(), _chromium_ready()
+### Community 34 - "approvals.py"
+Cohesion: 0.10
+Nodes (15): add(), decide(), describe(), items(), _load(), needs_approval(), _save(), _builtin() (+7 more)
 
 ### Community 35 - "Application Android : dépendances npm"
 Cohesion: 0.15
@@ -303,7 +305,7 @@ Cohesion: 0.11
 Nodes (4): InstagramIntegration, MessengerIntegration, MetaIntegration, WhatsAppIntegration
 
 ### Community 37 - "test_voix.py"
-Cohesion: 0.11
+Cohesion: 0.10
 Nodes (8): engine(), FakeOut, FakeUI, FakeWake, no_sound(), test_hey_jarvis_coupe_la_parole(), test_option_desactivee(), test_sa_propre_voix_ne_declenche_pas()
 
 ### Community 38 - "Client PC : interface de discussion (app.js)"
@@ -327,92 +329,104 @@ Cohesion: 0.06
 Nodes (3): JarvisControlService, TakeScreenshotCallback, Cb
 
 ### Community 44 - "Discord : commandes de l'application"
-Cohesion: 0.24
+Cohesion: 0.29
 Nodes (7): build_tree(), answer_message(), explain_message(), jarvis_command(), chunks(), send(), where()
 
+### Community 45 - "Client PC : lien avec Blender"
+Cohesion: 0.16
+Nodes (4): BlenderLink, find_blender(), _version_key(), resource_path()
+
 ### Community 46 - "run"
-Cohesion: 0.15
-Nodes (6): _clean(), run(), flush(), on_delta(), _short(), _clean_reply()
+Cohesion: 0.33
+Nodes (4): run(), flush(), on_delta(), _short()
 
 ### Community 47 - "Studio : interface code & 3D"
 Cohesion: 0.08
 Nodes (55): animateTo(), api(), blobUrl(), closeFile(), code, codeChat, codeCol, esc() (+47 more)
 
 ### Community 49 - "codeunit.py"
-Cohesion: 0.11
-Nodes (40): agent_tools(), ask_agent(), _base(), call_tool(), cfg(), CodeError, create_project(), edit() (+32 more)
+Cohesion: 0.05
+Nodes (72): ask(), _cli(), ensure(), graph_file(), GraphError, info(), installed(), _newest_source() (+64 more)
 
-### Community 52 - "sandbox.py"
-Cohesion: 0.12
-Nodes (26): sandbox_build(), background(), build_image(), work(), cfg(), cname(), container_status(), _docker() (+18 more)
+### Community 52 - "test_sauvegardes.py"
+Cohesion: 0.15
+Nodes (12): cancel_restore(), test_duree_invalide(), bk(), _evil_zip(), _names(), test_api_reservee_au_panel(), test_archive_etrangere(), test_archive_piegee() (+4 more)
 
 ### Community 53 - "studio3d.py"
 Cohesion: 0.06
-Nodes (50): s3d_file(), go(), s3d_status(), _as_obj(), build(), _f(), _front_matter(), part() (+42 more)
+Nodes (49): go(), s3d_status(), _as_obj(), build(), _f(), _front_matter(), part(), r_arbre() (+41 more)
 
 ### Community 54 - "backup.py"
-Cohesion: 0.05
-Nodes (41): BackupError, cancel_restore(), _check_archive(), create(), _db_ok(), delete(), _describe(), _included() (+33 more)
+Cohesion: 0.15
+Nodes (19): BackupError, create(), _db_ok(), delete(), _describe(), _included(), last_restore(), list_backups() (+11 more)
 
 ### Community 55 - "memauto.py"
 Cohesion: 0.06
-Nodes (50): load_memories(), save_memories(), del_memory(), build_prompt(), busy(), cfg(), _clean_fact(), enabled() (+42 more)
+Nodes (51): load_memories(), save_memories(), add_memory(), del_memory(), build_prompt(), busy(), cfg(), _clean_fact() (+43 more)
 
-### Community 57 - "delete"
-Cohesion: 0.25
-Nodes (7): revoke_api_token(), del_integration(), del_token(), delete(), delete_conversation(), delete_file(), tasks_delete()
+### Community 57 - "json"
+Cohesion: 0.22
+Nodes (4): load(), save(), apply_pending(), pending()
 
 ### Community 58 - "Installeur Windows (install.ps1)"
 Cohesion: 0.46
 Nodes (7): Fail(), Install-Jarvis(), Invoke-Py(), Ask(), Ok(), Say(), Warn()
 
 ### Community 60 - "assistant.py"
-Cohesion: 0.07
-Nodes (15): Assistant, _live_get(), _live_put(), more_tools(), _unfinished(), available(), chat_ctx(), light_mode() (+7 more)
+Cohesion: 0.08
+Nodes (12): _clean(), Assistant, _clean_reply(), _live_get(), _live_put(), _unfinished(), available(), chat_ctx() (+4 more)
 
-### Community 61 - "_hardware"
-Cohesion: 0.18
-Nodes (9): cpu_entry(), recommend_cpu(), create(), CreateModelIn, _hardware(), ModelIn, pull(), select() (+1 more)
+### Community 61 - "running_models"
+Cohesion: 0.24
+Nodes (8): cpu_entry(), recommend_cpu(), running_models(), version(), _hardware(), models(), select(), status()
 
 ### Community 62 - "MainActivity.java"
-Cohesion: 0.12
+Cohesion: 0.13
 Nodes (4): JarvisNotificationListener, Item, MainActivity, OnBackPressedCallback
 
 ### Community 74 - "Minuteurs programmables"
 Cohesion: 0.16
-Nodes (23): list_timers(), call_tool(), cancel(), cfg(), create(), _describe(), find(), _fire() (+15 more)
+Nodes (22): list_timers(), call_tool(), cancel(), cfg(), create(), _describe(), find(), _fire() (+14 more)
 
 ### Community 75 - "assistant.py"
-Cohesion: 0.08
-Nodes (24): light_select(), routing_hint(), _flux(), refuse(), test_capture_montree_au_modele(), test_capture_sans_vision(), test_ecran_aiguille(), test_ecran_pas_sans_demande() (+16 more)
+Cohesion: 0.11
+Nodes (18): light_select(), routing_hint(), _flux(), refuse(), test_capture_montree_au_modele(), test_capture_sans_vision(), test_ecran_aiguille(), test_ecran_pas_sans_demande() (+10 more)
 
 ### Community 76 - "goalmode.py"
-Cohesion: 0.05
-Nodes (38): busy(), last_tools(), start(), add(), decide(), items(), _load(), _save() (+30 more)
+Cohesion: 0.19
+Nodes (23): last_tools(), _task_tool(), clear(), _goal_block(), load(), _loop(), execute(), new_task() (+15 more)
+
+### Community 77 - "app.py"
+Cohesion: 0.13
+Nodes (6): main(), call_js(), on_drop(), on_loaded(), watch_updates(), TimerWatch
 
 ### Community 78 - "Client PC : mise à jour automatique"
-Cohesion: 0.16
-Nodes (12): work(), call_js(), on_drop(), on_loaded(), watch_updates(), build_info(), compare(), frozen() (+4 more)
+Cohesion: 0.22
+Nodes (8): work(), build_info(), compare(), frozen(), install(), on_start(), relaunch(), _sha256()
 
 ### Community 79 - "_builtin"
-Cohesion: 0.23
-Nodes (9): needs_approval(), _builtin(), call_tool(), _dur(), _seconds(), _youtube_search(), run(), test_validation_detectee_pour_les_taches() (+1 more)
+Cohesion: 0.43
+Nodes (4): call_tool(), _dur(), _seconds(), _youtube_search()
 
 ### Community 80 - "Any"
-Cohesion: 0.17
-Nodes (18): cfg(), _days(), deadlines(), _deadlines_text(), due(), _hm(), last_briefing(), _load() (+10 more)
+Cohesion: 0.14
+Nodes (24): _agenda(), briefing(), cfg(), compose(), _days(), deadlines(), _deadlines_text(), due() (+16 more)
 
 ### Community 81 - "mobile.py"
-Cohesion: 0.15
-Nodes (10): mobile_info(), mobile_latest(), mobile_pair(), mobile_pair_code(), PairIn, apk_info(), check_code(), _lan_ips() (+2 more)
+Cohesion: 0.33
+Nodes (4): mobile_pair_code(), _lan_ips(), new_code(), server_urls()
 
-### Community 85 - "routes_backup.py"
-Cohesion: 0.10
-Nodes (12): BackupIn, backups_cancel_restore(), backups_create(), backups_delete(), backups_download(), backups_restart(), backups_restore(), backups_settings() (+4 more)
+### Community 83 - "sys"
+Cohesion: 0.14
+Nodes (6): client(), data_dir(), no_ollama(), refuse(), pytest_sessionfinish(), token()
+
+### Community 84 - ".request"
+Cohesion: 0.08
+Nodes (13): _b64decode(), _body(), GoogleIntegration, one(), MicrosoftIntegration, _sender(), _utc_to_local(), day_range() (+5 more)
 
 ### Community 86 - "browser.py"
-Cohesion: 0.14
-Nodes (14): approval_args(), check_confirmation(), _clean_text(), format_element(), format_snapshot(), _is_field(), _kind(), _luhn() (+6 more)
+Cohesion: 0.12
+Nodes (19): approval_args(), auto_install_on_boot(), available(), cfg(), _clean_text(), format_element(), format_snapshot(), _install_sync() (+11 more)
 
 ### Community 88 - "devicectl.py"
 Cohesion: 0.16
@@ -431,24 +445,24 @@ Cohesion: 0.12
 Nodes (3): _Speaker, test_interruption_arrete_la_suite(), test_phrases_dites_dans_l_ordre()
 
 ### Community 92 - "test_navigateur.py"
-Cohesion: 0.12
-Nodes (14): describe(), engaging(), resolve_public(), sensitive_field(), _words(), private_ip(), test_actions_engageantes(), test_actions_libres() (+6 more)
+Cohesion: 0.15
+Nodes (12): engaging(), resolve_public(), sensitive_field(), _words(), private_ip(), test_actions_engageantes(), test_actions_libres(), test_adresses_privees() (+4 more)
 
 ### Community 94 - "test_fastpath.py"
 Cohesion: 0.09
-Nodes (21): _ask(), fakes(), _meteo_simulee(), _scenario(), run(), test_alarme_et_rappel_reels(), test_arguments(), test_arrete_la_sonnerie() (+13 more)
+Nodes (20): items(), _ask(), fakes(), _meteo_simulee(), _scenario(), test_alarme_et_rappel_reels(), test_appli_introuvable(), test_arrete_la_sonnerie() (+12 more)
 
 ### Community 95 - "auth.py"
-Cohesion: 0.14
-Nodes (10): check_api_token(), check_session(), hash_password(), make_session(), require_auth(), require_panel(), _secret(), _token_hash() (+2 more)
+Cohesion: 0.15
+Nodes (14): check_api_token(), check_session(), create_api_token(), hash_password(), make_session(), require_auth(), require_panel(), _secret() (+6 more)
 
 ### Community 96 - "_do"
-Cohesion: 0.24
+Cohesion: 0.25
 Nodes (9): _act(), _approved(), _do(), _element(), _goto(), Session, _settle(), _shot() (+1 more)
 
 ### Community 97 - "Engine"
-Cohesion: 0.11
-Nodes (8): BrowserError, Engine, idle_victims(), lru_victims(), shutdown(), nav(), test_fermeture_apres_inactivite(), test_sessions_limitees()
+Cohesion: 0.14
+Nodes (5): BrowserError, Engine, shutdown(), nav(), test_fermeture_apres_inactivite()
 
 ### Community 99 - "boundary"
 Cohesion: 0.30
@@ -466,17 +480,21 @@ Nodes (6): engine(), RecUI, test_accord_confirme_et_refuse(), test_accord_sans_r
 Cohesion: 0.17
 Nodes (8): _blocked_note(), call_tool(), _last_user(), _normalize_url(), test_jeton_de_validation_invalide(), test_ouverture_refusee_pour_une_adresse_locale(), test_page_publique(), test_redirection_vers_le_reseau_local_bloquee()
 
-### Community 103 - "lifespan"
-Cohesion: 0.22
-Nodes (8): loop(), lifespan(), collect_stats(), _fmt(), generate_report(), render_markdown(), scheduler(), _summarize()
+### Community 103 - "typing"
+Cohesion: 0.16
+Nodes (5): collect_stats(), _fmt(), generate_report(), render_markdown(), _summarize()
+
+### Community 105 - "com.getcapacitor.PluginCall"
+Cohesion: 0.12
+Nodes (4): JarvisAppsPlugin, App, JarvisAssistPlugin, JarvisPhonePlugin
 
 ### Community 106 - "Path"
-Cohesion: 0.19
-Nodes (21): _audio_array(), _decode_bytes(), extract(), FileError, _frames(), _from_url(), _jpeg(), kind_for() (+13 more)
+Cohesion: 0.17
+Nodes (26): _clean(), _decode_bytes(), extract(), FileError, _frames(), _from_url(), html_to_text(), image_jpeg() (+18 more)
 
-### Community 107 - "briefing"
-Cohesion: 0.23
-Nodes (8): _agenda(), briefing(), compose(), fallback(), gather(), _timers_text(), test_briefing_sans_ollama(), test_contenu_rassemble()
+### Community 107 - "_st"
+Cohesion: 0.17
+Nodes (11): base_ctx(), context_for(), last_client_tools(), last_source(), remember_source(), reset_contexts(), _save_state(), speed_summary() (+3 more)
 
 ### Community 108 - "FakeUser32"
 Cohesion: 0.20
@@ -487,60 +505,76 @@ Cohesion: 0.22
 Nodes (11): answer(), _answer(), _cap(), _day(), _deg(), forecast(), geocode(), _get() (+3 more)
 
 ### Community 110 - "call_tool"
-Cohesion: 0.15
-Nodes (18): _allowed_folders(), call_tool(), context_for(), create(), delete(), _embed(), enqueue(), file_dir() (+10 more)
+Cohesion: 0.20
+Nodes (16): _allowed_folders(), call_tool(), create(), delete(), enqueue(), file_dir(), _in_allowed(), _list_line() (+8 more)
 
-### Community 112 - "_note_deadlines"
-Cohesion: 0.22
-Nodes (5): _note_deadlines(), test_bouton_tester_maintenant(), test_briefing_annonce_et_garde(), test_tri_des_mails_repere_l_echeance(), chat()
+### Community 112 - "test_initiatives.py"
+Cohesion: 0.13
+Nodes (9): propre(), sources(), test_bouton_tester_maintenant(), test_briefing_annonce_et_garde(), test_briefing_sans_ollama(), test_heure_du_briefing(), test_prochain_briefing(), test_tri_des_mails_repere_l_echeance() (+1 more)
 
 ### Community 113 - "enter_engaging"
 Cohesion: 0.40
 Nodes (3): enter_engaging(), search_field(), test_entree_dans_un_champ()
 
-### Community 114 - "_check_public"
-Cohesion: 0.16
-Nodes (8): _clean(), _drop_menus(), html_to_text(), _HTMLText, _x_epub(), _x_odf(), _x_rtf(), _xml_text()
-
 ### Community 115 - "cfg"
-Cohesion: 0.16
-Nodes (10): _cell(), cfg(), _check_public(), _download(), _download_sync(), _ext_from(), _SafeRedirect, _x_xlsx() (+2 more)
+Cohesion: 0.20
+Nodes (8): _cell(), cfg(), _check_public(), _download(), _download_sync(), _ext_from(), _SafeRedirect, _x_xlsx()
 
 ### Community 116 - "clientlink.py"
-Cohesion: 0.11
-Nodes (10): open_session(), clean_schemas(), ClientGone, _next(), _reap(), resume(), Session, start() (+2 more)
+Cohesion: 0.18
+Nodes (9): clean_schemas(), ClientGone, _next(), _reap(), resume(), Session, start(), call() (+1 more)
 
-### Community 117 - "process"
-Cohesion: 0.29
-Nodes (6): assemble(), image_jpeg(), original(), process(), turn_images(), worker()
-
-### Community 119 - "oauth_common.py"
+### Community 117 - "cfg"
 Cohesion: 0.23
-Nodes (5): _utc_to_local(), day_range(), fmt_local(), parse_when(), to_utc_naive_iso()
+Nodes (9): _weather(), call_tool(), cfg(), enabled(), _order(), results_page_url(), run(), search_sync() (+1 more)
 
-### Community 121 - "codegraph.py"
-Cohesion: 0.33
-Nodes (8): ask(), _cli(), ensure(), graph_file(), GraphError, info(), installed(), _newest_source()
+### Community 119 - "re"
+Cohesion: 0.25
+Nodes (4): embed_for(), _oembed_title(), probe(), _yt_time()
 
-### Community 123 - "Integration"
-Cohesion: 0.15
-Nodes (3): Integration, split_list(), HomeAssistantIntegration
+### Community 121 - "_sms_run"
+Cohesion: 0.20
+Nodes (7): _sms_run(), refuse(), test_capture_du_telephone_montree_au_modele(), fake_stream(), refuse(), test_sms_envoye_quand_l_utilisateur_le_demande(), test_sms_refuse_sans_demande_de_l_utilisateur()
 
-### Community 125 - "GmailBulk"
-Cohesion: 0.27
-Nodes (3): GmailBulk, worker(), RateLimiter
+### Community 122 - "jarvis_server/__init__.py"
+Cohesion: 0.22
+Nodes (3): more_tools(), test_le_modele_charge_les_minuteurs(), test_more_tools()
+
+### Community 123 - ".c"
+Cohesion: 0.11
+Nodes (4): Integration, split_list(), TelegramIntegration, WebhookIntegration
 
 ### Community 126 - "capabilities"
-Cohesion: 0.47
-Nodes (6): capabilities(), storage(), vision_model(), vision_models(), list_files(), stt_available()
+Cohesion: 0.38
+Nodes (6): capabilities(), storage(), turn_images(), vision_model(), vision_models(), list_files()
 
-### Community 127 - "google.py"
-Cohesion: 0.28
-Nodes (4): _b64decode(), _body(), one(), html_to_text()
+### Community 127 - "resume_on_boot"
+Cohesion: 0.25
+Nodes (5): busy(), start(), resume_on_boot(), s3d_file_action(), S3DFileIn
+
+### Community 128 - "stop"
+Cohesion: 0.33
+Nodes (5): stop(), stop_all(), code_chat_stop(), s3d_chat_stop(), s3d_stop()
 
 ### Community 130 - "_matcher"
 Cohesion: 0.50
 Nodes (3): _matcher(), score(), _norm()
+
+### Community 132 - "profile"
+Cohesion: 0.50
+Nodes (3): light_mode(), profile(), test_profil_modele()
+
+### Community 133 - "delete"
+Cohesion: 0.40
+Nodes (4): code_trash(), del_timer(), goal_clear(), s3d_goal_clear()
+
+### Community 134 - "check_confirmation"
+Cohesion: 0.50
+Nodes (3): check_confirmation(), user_confirmed(), test_confirmation_a_un_tour_suivant()
+
+### Community 135 - "lru_victims"
+Cohesion: 0.50
+Nodes (3): idle_victims(), lru_victims(), test_sessions_limitees()
 
 ## Knowledge Gaps
 - **36 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
@@ -549,16 +583,16 @@ Nodes (3): _matcher(), score(), _norm()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `JarvisControlService` connect `JarvisControlService` to `com.getcapacitor.PluginCall`?**
-  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+  _High betweenness centrality (0.039) - this node is a cross-community bridge._
 - **Should `Pont Blender (bridge.py, dans Blender)` be split into smaller, more focused modules?**
   _Cohesion score 0.06784260515603799 - nodes in this community are weakly interconnected._
-- **Why does `VoiceEngine` connect `Client PC : moteur vocal` to `Client PC : lien avec Blender`, `llm.py`, `voice.py`, `Client PC : API de la fenêtre`, `Client PC : connexion au serveur`?**
+- **Why does `VoiceEngine` connect `Client PC : moteur vocal` to `Client PC : lien avec Blender`, `app.py`, `voice.py`, `Client PC : API de la fenêtre`, `Client PC : connexion au serveur`?**
   _High betweenness centrality (0.030) - this node is a cross-community bridge._
-- **Should `Cerveau de l'assistant + recherche web + onglets` be split into smaller, more focused modules?**
-  _Cohesion score 0.12477718360071301 - nodes in this community are weakly interconnected._
-- **Why does `GoogleIntegration` connect `GoogleIntegration` to `answer`, `integrations/__init__.py`, `oauth_common.py`, `GmailBulk`, `google.py`?**
-  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **Should `Panel web (app.js)` be split into smaller, more focused modules?**
   _Cohesion score 0.06429548563611491 - nodes in this community are weakly interconnected._
+- **Why does `CodeUnit` connect `CodeUnit` to `goalmode.py`?**
+  _High betweenness centrality (0.028) - this node is a cross-community bridge._
 - **Should `Base de données SQLite (db.py)` be split into smaller, more focused modules?**
   _Cohesion score 0.06778846153846153 - nodes in this community are weakly interconnected._
+- **Should `answer` be split into smaller, more focused modules?**
+  _Cohesion score 0.11260504201680673 - nodes in this community are weakly interconnected._

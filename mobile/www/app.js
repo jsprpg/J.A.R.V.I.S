@@ -348,6 +348,10 @@ async function send(text) {
     reply = r.reply || '';
     add('assistant', reply, r.tools_used?.length ? 'outils : ' + r.tools_used.join(', ') : '');
     for (const a of r.actions || []) applyAction(a);
+    // Jarvis a piloté une autre appli : il revient de lui-même à la conversation
+    if ((r.tools_used || []).some((t) => ['device_tap', 'device_type', 'device_scroll', 'device_nav', 'device_screen'].includes(t))) {
+      assist()?.bringToFront().catch(() => {});
+    }
     busy = false;
     await voice.chain;
     if (!voice.count && !voice.stopped) await say(reply);       // rien reçu en continu : lecture d'un bloc
@@ -468,6 +472,19 @@ const sms = () => window.Capacitor && window.Capacitor.Plugins && window.Capacit
 function deviceTools() { return smsOn ? DEVICE_TOOLS.concat([SMS_TOOL]) : DEVICE_TOOLS; }
 async function refreshSms() { try { smsOn = !!(sms() && (await sms().smsStatus()).enabled); } catch { smsOn = false; } return smsOn; }
 refreshSms();
+// Actions en arrière-plan (sans ouvrir d'appli à l'écran) : alarme, minuteur, lampe, Ne pas déranger, luminosité, agenda
+const PHONE_ACTION_TOOL = { type: 'function', function: { name: 'device_phone_action', description: 'Agit EN ARRIÈRE-PLAN sur le téléphone, sans ouvrir d’appli à l’écran : alarme ou minuteur de l’appli Horloge du téléphone, lampe torche, mode Ne pas déranger, luminosité, événement dans l’agenda du téléphone. À préférer au pilotage de l’écran.',
+  parameters: { type: 'object', properties: {
+    action: { type: 'string', enum: ['alarme', 'minuteur', 'lampe', 'ne_pas_deranger', 'luminosite', 'agenda'] },
+    heure: { type: 'integer', description: 'Alarme : heure (0-23)' }, minute: { type: 'integer', description: 'Alarme : minutes' },
+    jours: { type: 'array', items: { type: 'string' }, description: 'Alarme récurrente : lundi, mardi…' },
+    secondes: { type: 'integer', description: 'Minuteur : durée en secondes' }, libelle: { type: 'string' },
+    actif: { type: 'boolean', description: 'Lampe / Ne pas déranger : true allume, false éteint' },
+    valeur: { type: 'integer', description: 'Luminosité de 1 à 100' },
+    titre: { type: 'string', description: 'Agenda : titre' }, debut: { type: 'string', description: 'Agenda : AAAA-MM-JJ HH:MM' },
+    duree_minutes: { type: 'integer' }, lieu: { type: 'string' } }, required: ['action'] } } };
+DEVICE_TOOLS.push(PHONE_ACTION_TOOL);
+const device = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.JarvisDevice;
 const CONTROL = { device_screen: 'screen', device_tap: 'tap', device_type: 'type', device_scroll: 'scroll', device_nav: 'nav' };
 const MEDIA_TXT = { lecture_pause: 'Lecture / pause', suivant: 'Morceau suivant', precedent: 'Morceau précédent', stop: 'Lecture arrêtée', volume_plus: 'Volume monté', volume_moins: 'Volume baissé', muet: 'Son coupé / rétabli' };
 async function deviceTool(name, args) {
@@ -487,6 +504,10 @@ async function deviceTool(name, args) {
       return `${MEDIA_TXT[args.action] || 'Fait'} (volume ${r.volume}/${r.max}).`;
     }
     if (name === 'device_notifications') return await readNotifications(args);
+    if (name === 'device_phone_action') {
+      if (!device()) return 'Actions en arrière-plan indisponibles : mettez à jour l’application Jarvis.';
+      return (await device().act(args || {})).text;
+    }
     if (name === 'device_sms_send') {
       if (!sms()) return 'Envoi de SMS indisponible : mettez à jour l’application Jarvis.';
       return (await sms().smsSend(args || {})).text;
@@ -516,7 +537,7 @@ async function readNotifications(args) {
 }
 // Le serveur demande d'exécuter un outil sur le téléphone : on l'exécute et on renvoie le résultat, jusqu'à la réponse
 const TOOL_TXT = { device_open_app: 'ouverture de l’appli', device_list_apps: 'applis du téléphone', device_media: 'lecture en cours',
-  device_notifications: 'lecture des notifications', device_screen: 'lecture de l’écran', device_tap: 'appui', device_type: 'saisie', device_scroll: 'défilement', device_nav: 'navigation' };
+  device_notifications: 'lecture des notifications', device_phone_action: 'action sur le téléphone', device_screen: 'lecture de l’écran', device_tap: 'appui', device_type: 'saisie', device_scroll: 'défilement', device_nav: 'navigation' };
 async function streamChat(payload, typing, onSentence) {
   const r = await api('/api/chat/stream', { json: payload, raw: true });
   const reader = r.body.getReader();
@@ -623,6 +644,7 @@ $('#menu-btn').onclick = () => {
   $('#set-version').textContent = `Application ${APP.version}` + (status ? ` · serveur ${status.version}` : '');
   paintPhone();
   paintAssist();
+  paintSetup();
   refreshSms().then((on) => ($('#set-sms').checked = on));
   $('#sheet').classList.remove('hidden');
   history.pushState({ overlay: 'sheet' }, '');
@@ -701,6 +723,59 @@ $('#set-wake-test').onclick = async (e) => {
   e.target.disabled = false;
 };
 $('#set-control').onclick = () => assist()?.openControlSettings();
+// ---- « Tout activer en une fois » : autorisations ensemble, options activées, accès spéciaux enchaînés
+const SETUP_RUNTIME = { micro: 'Micro', notifications: 'Notifications', sms: 'SMS', contacts: 'Contacts', agenda: 'Agenda' };
+const SETUP_SPECIAL = {
+  controle: ['Contrôle des applis', 'Activez « Jarvis — contrôle des applis », puis revenez dans Jarvis.'],
+  lecture_notifications: ['Lecture des notifications', 'Activez Jarvis dans la liste, puis revenez dans Jarvis.'],
+  ne_pas_deranger: ['Ne pas déranger', 'Autorisez Jarvis, puis revenez dans Jarvis.'],
+  reglages_systeme: ['Luminosité', 'Autorisez « Modifier les paramètres système », puis revenez dans Jarvis.'],
+  batterie: ['Batterie', 'Touchez « Autoriser » : Android ne coupera plus Jarvis en arrière-plan.'],
+};
+let setupPending = false;
+const setupAsked = new Set();
+async function paintSetup() {
+  const D = device();
+  if (!D) return null;
+  try {
+    const st = await D.setupStatus();
+    const items = Object.entries(SETUP_RUNTIME).map(([k, l]) => [l, st.runtime[k]])
+      .concat(Object.entries(SETUP_SPECIAL).map(([k, [l]]) => [l, st.special[k]]));
+    $('#set-setup-list').innerHTML = items.map(([l, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '○'} ${esc(l)}</span>`).join('');
+    const all = items.every(([, ok]) => ok);
+    $('#set-setup').textContent = all ? 'Tout est prêt' : 'Tout activer';
+    $('#set-setup').disabled = all;
+    return st;
+  } catch { return null; }
+}
+async function setupNext() {
+  const st = await paintSetup();
+  if (!st) return;
+  const next = Object.keys(SETUP_SPECIAL).find((k) => !st.special[k] && !setupAsked.has(k));
+  if (!next) {
+    setupPending = false;
+    paintAssist();
+    toast('Configuration terminée.', '', 4000);
+    return;
+  }
+  setupAsked.add(next);
+  setupPending = true;
+  toast(SETUP_SPECIAL[next][1], '', 7000);
+  setTimeout(() => device().openSpecial({ item: next }).catch(() => setupNext()), 1200);
+}
+$('#set-setup').onclick = async () => {
+  const D = device();
+  if (!D) return;
+  setupAsked.clear();
+  try {
+    const st = await D.requestRuntime();                      // une seule demande : Android enchaîne ses fenêtres
+    if (st.runtime.micro && assist()) await assist().wakeSet({ enabled: true, threshold: Number($('#set-wake-thr').value || 0.5) }).catch(() => {});
+    if (st.runtime.notifications && phone()) $('#set-live').checked = await syncLive(true);
+    if (st.runtime.sms && st.runtime.contacts && sms()) { smsOn = !!(await sms().smsSet({ enabled: true }).catch(() => ({}))).enabled; $('#set-sms').checked = smsOn; }
+  } catch (err) { toast(err.message || String(err), 'error'); }
+  setupNext();
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden && setupPending) setTimeout(setupNext, 700); });
 $('#set-sms').onchange = async (e) => {
   const want = e.target.checked;
   try {

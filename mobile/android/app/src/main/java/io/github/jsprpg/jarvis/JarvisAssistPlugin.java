@@ -235,6 +235,17 @@ public class JarvisAssistPlugin extends Plugin {
         return o;
     }
 
+    /** Après avoir piloté une autre appli : Jarvis revient au premier plan (l'utilisateur retrouve la conversation). */
+    @PluginMethod
+    public void bringToFront(PluginCall call) {
+        try {
+            getContext().startActivity(new Intent(getContext(), MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
     @PluginMethod
     public void controlStatus(PluginCall call) {
         JSObject res = new JSObject();

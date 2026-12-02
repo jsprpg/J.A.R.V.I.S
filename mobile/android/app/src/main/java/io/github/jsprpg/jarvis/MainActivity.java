@@ -21,6 +21,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(JarvisPhonePlugin.class);     // veille appli fermée, partage vers Jarvis, notifications reçues
         registerPlugin(JarvisAssistPlugin.class);    // « Hey Jarvis », contrôle des applis
         registerPlugin(JarvisSmsPlugin.class);       // SMS mains libres (option)
+        registerPlugin(JarvisDevicePlugin.class);    // tout activer en une fois, actions en arrière-plan
         super.onCreate(savedInstanceState);
         // Android 15 (affichage bord à bord) : marges des barres système ET du clavier, pour que la zone de saisie
         // reste visible au-dessus du clavier (le gestionnaire de Capacitor ne compte pas le clavier).

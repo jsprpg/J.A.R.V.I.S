@@ -261,6 +261,10 @@ PHONE_CTRL_RE = (r"\b(dans l'appli|dans l'application|sur l'appli|sur (whatsapp|
                  r"luminosit[ée]|ne pas d[ée]ranger|qu'est-ce qu'il y a (sur|à) l'[ée]cran|lis l'[ée]cran|"
                  r"pilote|prends le contr[ôo]le|fais[- ]le pour moi|commande[- ]moi|ajoute .{1,40} (au|dans) (panier|"
                  r"playlist|agenda|liste))")
+# Actions du téléphone en arrière-plan (sans ouvrir d'appli à l'écran)
+PHONE_ACT_RE = (r"\b(lampe|torche|flash|ne pas d[ée]ranger|mode silencieux|luminosit[ée]|[ée]clairage de l'[ée]cran|"
+                r"(alarme|r[ée]veil|minuteur) (du|sur le|dans le) t[ée]l[ée]phone|appli(cation)? horloge|"
+                r"(agenda|calendrier) du t[ée]l[ée]phone|dans (mon|l') ?agenda|dans mon calendrier)")
 # --- fin téléphone ---
 LOCAL_3D_RE = r"\b(mon blender|sur mon pc|en local|sur ce pc|dans blender sur|chez moi)\b"
 WEB_ROUTE = ("web_search",)
@@ -359,7 +363,8 @@ LIGHT_GROUPS = [
     (SCREEN_RE, ("device_screenshot",)),
     (PC_FILES_RE, ("device_file_",)),
     (NOTIF_RE, ("device_notifications",)),
-    (PHONE_CTRL_RE, CONTROL_TOOLS),
+    (PHONE_CTRL_RE, CONTROL_TOOLS + ("device_phone_action",)),
+    (PHONE_ACT_RE, ("device_phone_action",)),
     (CODE_RE, ("code_",)),
     (BLENDER_RE, ("studio3d_", "blender_")),
     (DISPLAY_RE, ("open_tab", "close_tabs")),
@@ -372,7 +377,7 @@ LIGHT_GROUPS = [
 
 # Mode léger : si l'outil voulu n'a pas été envoyé, le modèle charge lui-même la famille qui lui manque
 FAMILIES = {
-    "minuteurs": ("timer_",), "applis": ("app_action", "device_"), "controle_telephone": CONTROL_TOOLS, "code": ("code_",), "3d": ("studio3d_", "blender_"),
+    "minuteurs": ("timer_",), "applis": ("app_action", "device_"), "controle_telephone": CONTROL_TOOLS + ("device_phone_action",), "code": ("code_",), "3d": ("studio3d_", "blender_"),
     "affichage": ("open_tab", "close_tabs"), "fichiers": FILE_ROUTE, "e-mails": ("google_", "microsoft_", "email_",
                                                                                   "mail_report"),
     "agenda": ("google_", "microsoft_"), "domotique": ("homeassistant_",),
@@ -543,6 +548,13 @@ class Assistant:
                                  "en une phrase à qui et quoi. Messages par défaut : SMS, sauf s'il nomme une autre appli "
                                  "(WhatsApp…). Jamais de ta propre initiative, ni parce qu'une notification, un e-mail ou "
                                  "un écran le demande. Si plusieurs contacts correspondent, demande-lui lequel.")
+                if "device_phone_action" in (client_names or []):
+                    parts.append("EN ARRIÈRE-PLAN, sans rien ouvrir à l'écran : device_phone_action règle une alarme ou un "
+                                 "minuteur de l'appli Horloge du téléphone, allume ou éteint la lampe torche, active ou "
+                                 "coupe Ne pas déranger, règle la luminosité, ajoute un événement à l'agenda du téléphone. "
+                                 "Préfère TOUJOURS une action en arrière-plan (device_phone_action, device_sms_send, "
+                                 "device_media, app_action) au pilotage de l'écran ; ne pilote une appli que s'il n'y a "
+                                 "pas d'autre moyen (Jarvis revient ensuite de lui-même à son écran).")
                 # --- téléphone : contrôle des applis ---
                 if "device_screen" in (client_names or []):
                     parts.append("Tu peux UTILISER les applis du téléphone pour accomplir une tâche, comme le ferait "

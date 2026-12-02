@@ -123,3 +123,32 @@ def test_consigne_sms_mains_libres():
     assert "SMS mains libres" not in assistant.system_message(None, True, "mobile", ["device_media"])
     full = assistant.tools("mobile", SMS_TOOLS)
     assert "device_sms_send" in {t["function"]["name"] for t in light_select(full, "Envoie un texto à Marie : je suis en retard", False)}
+
+
+def test_actions_en_arriere_plan(monkeypatch):
+    import asyncio
+    from jarvis_server import fastpath
+    calls = []
+
+    async def client_call(name, args):
+        calls.append((name, args))
+        return "Lampe torche allumée."
+    names = ["device_phone_action", "device_media"]
+    r = asyncio.run(fastpath.answer("Allume la lampe torche", "mobile", {}, names, client_call))
+    assert r["reply"] == "Lampe allumée." and calls[-1] == ("device_phone_action", {"action": "lampe", "actif": True})
+    r = asyncio.run(fastpath.answer("Éteins la lampe", "mobile", {}, names, client_call))
+    assert calls[-1][1] == {"action": "lampe", "actif": False}
+    r = asyncio.run(fastpath.answer("Active le mode ne pas déranger", "mobile", {}, names, client_call))
+    assert calls[-1][1] == {"action": "ne_pas_deranger", "actif": True}
+    assert asyncio.run(fastpath.answer("Allume la lampe du salon et ferme les volets", "mobile", {}, names, client_call)) is None
+
+
+def test_arriere_plan_prefere():
+    tools = SMS_TOOLS + [{"type": "function", "function": {"name": "device_phone_action", "description": "x",
+                                                            "parameters": {"type": "object", "properties": {}}}}]
+    names = [t["function"]["name"] for t in tools]
+    sysmsg = assistant.system_message(None, True, "mobile", names)
+    assert "EN ARRIÈRE-PLAN" in sysmsg and "Préfère TOUJOURS" in sysmsg
+    full = assistant.tools("mobile", tools)
+    sel = {t["function"]["name"] for t in light_select(full, "Ajoute un rendez-vous dentiste dans mon agenda demain à 14h", False)}
+    assert "device_phone_action" in sel
